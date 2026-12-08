@@ -146,6 +146,7 @@ final class Tv {
         String picMode, sndMode;
         int brightness = -1;
         boolean backlight = true;
+        int bklt = -1;
     }
 
     interface QuickListener { void onQuick(Quick q); }
@@ -173,6 +174,8 @@ final class Tv {
             try { q.sndMode = String.valueOf(inv(snd, "eventGetCurrentSoundMode")); } catch (Throwable e) { Log.w(T, "sndMode " + e); }
         }
         if (bl != null) try { q.backlight = (Boolean) inv(bl, "eventSystemBacklightIsEnabled"); } catch (Throwable e) { Log.w(T, "bl " + e); }
+        // "Lumina de fundal" din meniul TV = duty-ul PWM de dimming (0-100); in API nu are alt nume
+        if (bl != null) try { q.bklt = ((Number) inv(bl, "eventSystemBacklightDimmingPWMGetDuty")).intValue(); } catch (Throwable e) { Log.w(T, "bklt " + e); }
         return q;
     }
 
@@ -204,6 +207,15 @@ final class Tv {
             catch (Throwable e) { Log.e(T, "bright", e); }
         });
     }
+    /** Lumina de fundal (ca in meniul TV), 5-100. Meniul o reaplica la schimbarea modului de imagine. */
+    void setBacklightLevel(final int v) {
+        bg.post(() -> {
+            if (bl == null) return;
+            try { Log.i(T, "bklt " + v + " = " + inv(bl, "eventSystemBacklightDimmingPWMSetDuty", Math.max(5, Math.min(100, v)))); }
+            catch (Throwable e) { Log.e(T, "bklt", e); }
+        });
+    }
+
     /** Stinge / aprinde iluminarea ecranului (sunetul merge in continuare). */
     void backlight(boolean on) { act("backlight " + on, bl, "eventSystemBacklightEnable", null, null, on); }
 

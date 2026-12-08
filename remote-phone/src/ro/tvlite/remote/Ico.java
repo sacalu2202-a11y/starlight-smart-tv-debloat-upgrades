@@ -10,7 +10,7 @@ import android.graphics.drawable.Drawable;
 
 /** Iconite simple desenate cu linii (grila 24x24). */
 class Ico extends Drawable {
-    enum K { UP, DOWN, LEFT, RIGHT, BACK, HOME, MENU, CLOSE, MUTE, VOL, TV, PAD, KBD, REMOTE, REFRESH, APPS }
+    enum K { UP, DOWN, LEFT, RIGHT, BACK, HOME, MENU, CLOSE, MUTE, VOL, TV, PAD, KBD, REMOTE, REFRESH, APPS, PLAY, REW, FFWD, MINUS, PLUS, SWIPE, SUN }
 
     private final K k;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -72,6 +72,21 @@ class Ico extends Drawable {
             case APPS:
                 for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) a.addRect(4 + i * 6.5f, 4 + j * 6.5f, 7 + i * 6.5f, 7 + j * 6.5f, Path.Direction.CW);
                 break;
+            case PLAY: // play + pauza
+                a.moveTo(4, 6); a.lineTo(4, 18); a.lineTo(12, 12); a.close();
+                a.moveTo(16, 6); a.lineTo(16, 18); a.moveTo(20, 6); a.lineTo(20, 18); break;
+            case REW: a.moveTo(11, 6); a.lineTo(4, 12); a.lineTo(11, 18); a.close(); a.moveTo(20, 6); a.lineTo(13, 12); a.lineTo(20, 18); a.close(); break;
+            case FFWD: a.moveTo(4, 6); a.lineTo(11, 12); a.lineTo(4, 18); a.close(); a.moveTo(13, 6); a.lineTo(20, 12); a.lineTo(13, 18); a.close(); break;
+            case MINUS: speaker(a); a.moveTo(16, 12); a.lineTo(21, 12); break;
+            case PLUS: speaker(a); a.moveTo(16, 12); a.lineTo(21, 12); a.moveTo(18.5f, 9.5f); a.lineTo(18.5f, 14.5f); break;
+            case SWIPE: // deget cu sageti
+                a.moveTo(12, 3); a.lineTo(12, 21); a.moveTo(3, 12); a.lineTo(21, 12);
+                a.moveTo(9, 6); a.lineTo(12, 3); a.lineTo(15, 6); a.moveTo(9, 18); a.lineTo(12, 21); a.lineTo(15, 18);
+                a.moveTo(6, 9); a.lineTo(3, 12); a.lineTo(6, 15); a.moveTo(18, 9); a.lineTo(21, 12); a.lineTo(18, 15); break;
+            case SUN:
+                a.addCircle(12, 12, 4, Path.Direction.CW);
+                for (int i = 0; i < 8; i++) { double r = i * Math.PI / 4; a.moveTo((float) (12 + 7 * Math.cos(r)), (float) (12 + 7 * Math.sin(r))); a.lineTo((float) (12 + 9.5 * Math.cos(r)), (float) (12 + 9.5 * Math.sin(r))); }
+                break;
         }
         c.drawPath(a, p);
         c.restore();
@@ -79,6 +94,15 @@ class Ico extends Drawable {
 
     private static void speaker(Path a) {
         a.moveTo(4, 9); a.lineTo(4, 15); a.lineTo(8, 15); a.lineTo(13, 19); a.lineTo(13, 5); a.lineTo(8, 9); a.close();
+    }
+
+    /** Pentru notificari: iconita ca imagine. */
+    static android.graphics.Bitmap bitmap(K k, int color, int px) {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+        Ico i = new Ico(k, color, px);
+        i.setBounds(0, 0, px, px);
+        i.draw(new Canvas(b));
+        return b;
     }
 
     @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }

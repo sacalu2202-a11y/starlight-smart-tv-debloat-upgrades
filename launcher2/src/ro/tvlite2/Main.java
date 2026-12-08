@@ -87,7 +87,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     interface PosAction { void run(int pos); }
     private FrameLayout quickLayer, wxLayer;
     private LinearLayout quickList, wxBody, netBox, chHead;
-    private TextView netTop, netSub, quickNet;
+    private TextView netTop, netSub, quickNet, phTop, phSub;
+    private LinearLayout phoneBox;
+    private PhoneIcon phIcon;
     private boolean screenOff, okArmed, okPendingTv;
     private View quickReturn;
     private long lastRx = -1, lastRxT;
@@ -130,6 +132,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         getWindow().setBackgroundDrawable(new ColorDrawable(0));
         dp = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("p", MODE_PRIVATE);
+        prefs.registerOnSharedPreferenceChangeListener(favListener);
         Remote.selfHeal(this);
         chs = Channels.load(this);
         tv = new Tv(ui);
@@ -389,6 +392,23 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         wx.addView(wxTemp, lp(-2, -2, 0)); LinearLayout.LayoutParams cp = lp(-2, -2, 0); cp.topMargin = px(4); wx.addView(wxCity, cp);
         LinearLayout.LayoutParams wxp = lp(-2, -2, 0); wxp.rightMargin = px(18); wxp.bottomMargin = px(0);
         top.addView(wx, wxp);
+        // telefoane conectate (TV Lite Remote)
+        phoneBox = new LinearLayout(this);
+        phoneBox.setGravity(Gravity.CENTER_VERTICAL);
+        phIcon = new PhoneIcon(this);
+        phoneBox.addView(phIcon, lp(px(20), px(32), 0));
+        LinearLayout pht = new LinearLayout(this);
+        pht.setOrientation(LinearLayout.VERTICAL);
+        phTop = text("", 18, TXT, "sans-serif-medium");
+        phSub = text("", 13, MUTED);
+        phTop.setSingleLine(true); phTop.setEllipsize(TextUtils.TruncateAt.END); phTop.setMaxWidth(px(220));
+        phSub.setSingleLine(true); phSub.setEllipsize(TextUtils.TruncateAt.END); phSub.setMaxWidth(px(220));
+        pht.addView(phTop, lp(-2, -2, 0)); LinearLayout.LayoutParams psp = lp(-2, -2, 0); psp.topMargin = px(4); pht.addView(phSub, psp);
+        LinearLayout.LayoutParams ptp = lp(-2, -2, 0); ptp.leftMargin = px(10); phoneBox.addView(pht, ptp);
+        LinearLayout.LayoutParams pbp = lp(-2, -2, 0); pbp.rightMargin = px(30); pbp.bottomMargin = px(6);
+        top.addView(phoneBox, pbp);
+        Remote.onClients = this::showPhones;
+        showPhones();
         top.addView(netBox, nbp2);
         LinearLayout clk = new LinearLayout(this);
         clk.setOrientation(LinearLayout.VERTICAL); clk.setGravity(Gravity.END);
@@ -1106,6 +1126,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         return l;
     }
 
+    /** Favoritele schimbate de pe telefon (Remote.fav): refacem randul de pe ecran. */
+    private final SharedPreferences.OnSharedPreferenceChangeListener favListener = (p, key) -> {
+        if ("favs".equals(key)) ui.post(() -> { if (apps != null && !apps.isEmpty()) buildFavs(); });
+    };
+
     private void saveFavs(List<String> l) { prefs.edit().putString("favs", TextUtils.join(",", l)).apply(); buildFavs(); }
 
     private void buildFavs() {
@@ -1291,7 +1316,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         boolean arrows() { return true; }
     }
 
-    private static String modeName(String id) {
+    static String modeName(String id) {
         if (id == null) return "?";
         String k = id.replace("OPTION_PICTURE_MODE_", "").replace("OPTION_SOUND_MODE_", "");
         switch (k) {
@@ -1432,6 +1457,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         qRow(toggleRow("Continuă live: TV Online", "liveIptv", "pornit", "oprit"));
         qRow(toggleRow("Rândul „Canale favorite”", "showChFav", "arată", "ascunde"));
         qRow(toggleRow("Internet: semnal și viteză", "showNet", "arată", "ascunde"));
+        qRow(toggleRow("Telefon conectat (telecomandă)", "showPhone", "arată", "ascunde"));
         qRow(new QRow("Screensaver") {
             final int[] opts = {0, 2, 5, 10, 20};
             String value() { int m = prefs.getInt("saver", 5); return m == 0 ? "oprit" : "după " + m + " min"; }
@@ -1522,11 +1548,57 @@ public class Main extends Activity implements SurfaceHolder.Callback {
                 }).show();
     }
 
+    /** Iconita din antet: niciun telefon / numele telefonului / cate telefoane. */
+    private void showPhones() {
+        if (phTop == null) return;
+        Remote r = Remote.get();
+        List<String[]> l = r == null ? new ArrayList<>() : r.phones();
+        if (l.isEmpty()) {
+            phTop.setText("Telefon"); phTop.setTextColor(MUTED);
+            phSub.setText("neconectat");
+            phIcon.set(0xFF5A6773, 0);
+        } else if (l.size() == 1) {
+            phTop.setText(l.get(0)[0]); phTop.setTextColor(TXT);
+            phSub.setText("fg".equals(l.get(0)[1]) ? "telecomandă conectată" : "conectat · în fundal");
+            phIcon.set(0xFFFFB4B4, 1);
+        } else {
+            phTop.setText(l.size() + " telefoane"); phTop.setTextColor(TXT);
+            StringBuilder b = new StringBuilder();
+            for (String[] x : l) { if (b.length() > 0) b.append(", "); b.append(x[0]); }
+            phSub.setText(b.toString());
+            phIcon.set(0xFFFFB4B4, l.size());
+        }
+    }
+
+    /** Un telefon desenat (contur), cu numarul de telefoane cand sunt mai multe. */
+    static final class PhoneIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+        private int color = 0xFF5A6773, n;
+        PhoneIcon(Context c) { super(c); }
+        void set(int color, int n) { this.color = color; this.n = n; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float d = getResources().getDisplayMetrics().density, w = getWidth(), h = getHeight();
+            p.setColor(color);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * d);
+            r.set(2 * d, 2 * d, w - 2 * d, h - 2 * d);
+            c.drawRoundRect(r, 4 * d, 4 * d, p);
+            p.setStyle(Paint.Style.FILL);
+            if (n >= 2) {
+                p.setTextSize(13 * d); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.DEFAULT_BOLD);
+                Paint.FontMetrics fm = p.getFontMetrics();
+                c.drawText(String.valueOf(n), w / 2, h / 2 - (fm.ascent + fm.descent) / 2, p);
+            } else c.drawCircle(w / 2, h - 7 * d, 1.6f * d, p);
+            if (n == 0) { p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2 * d); c.drawLine(0, h, w, 0, p); }
+        }
+    }
+
     /** Aplica optiunile din panou pe ecranul principal. */
     private void applyHomePrefs(boolean fromPanel) {
         boolean fav = prefs.getBoolean("showChFav", true);
         chHead.setVisibility(fav ? View.VISIBLE : View.GONE);
         chFavRow.setVisibility(fav ? View.VISIBLE : View.GONE);
+        if (phoneBox != null) phoneBox.setVisibility(prefs.getBoolean("showPhone", true) ? View.VISIBLE : View.GONE);
         boolean net = prefs.getBoolean("showNet", true);
         netBox.setVisibility(net ? View.VISIBLE : View.GONE);
         ui.removeCallbacks(netTick);

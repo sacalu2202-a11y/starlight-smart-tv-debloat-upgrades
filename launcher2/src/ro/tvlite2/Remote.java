@@ -147,12 +147,28 @@ public class Remote {
 
     boolean anyClient() { return !clients.isEmpty(); }
 
+    /** Main se aboneaza: telefoanele conectate s-au schimbat (pentru iconita din antet). */
+    static volatile Runnable onClients;
+    void clientsChanged() { Runnable r = onClients; if (r != null) ui.post(r); }
+
+    /** Telefoanele conectate: {nume, "fg"/"bg"}, fara dubluri (acelasi telefon reconectat). */
+    List<String[]> phones() {
+        List<String[]> out = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (Client c : clients) if (c.authed && seen.add(c.name)) out.add(new String[]{c.name, c.fg ? "fg" : "bg"});
+        return out;
+    }
+
+    /** Un telefon are aplicatia deschisa (nu doar in fundal / din notificare). */
+    boolean anyFg() { for (Client c : clients) if (c.fg) return true; return false; }
+
     // ------------------------------------------------------------------ un telefon
 
     class Client implements Runnable {
         final Socket sock;
         OutputStream out;
         boolean authed;
+        volatile boolean fg = true;
         String name = "telefon";
 
         Client(Socket s) { sock = s; }
@@ -191,6 +207,7 @@ public class Remote {
                 Log.i(Tv.T, "remote: " + name + " deconectat (" + e.getMessage() + ")");
             } finally {
                 clients.remove(this);
+                clientsChanged();
                 tx.shutdown();
                 try { sock.close(); } catch (Exception ignored) { }
                 if (authed && clients.isEmpty()) ui.postDelayed(() -> { if (clients.isEmpty()) { imeOff(); RemoteIme.phoneChanged(); } }, 1500);
@@ -238,6 +255,15 @@ public class Remote {
                 case "src": source(m.optInt("id", -99), m.optString("name")); break;
                 case "cont": main(new Intent().putExtra("cont", true)); break;
                 case "iptv": main(new Intent().putExtra("iptv", true)); break;
+                case "fg": fg = true; clientsChanged(); ui.post(() -> { imeOn(); RemoteIme.phoneChanged(); }); send(state()); break;
+                case "bg": fg = false; clientsChanged(); ui.post(() -> { if (!anyFg()) imeOff(); RemoteIme.phoneChanged(); }); break;
+                case "quick": sendQuick(this); break;
+                case "pic": { Tv t2 = Tv.inst; if (t2 != null) t2.setPictureMode(m.optString("id")); quickSoon(this); break; }
+                case "snd": { Tv t2 = Tv.inst; if (t2 != null) t2.setSoundMode(m.optString("id")); quickSoon(this); break; }
+                case "bright": { Tv t2 = Tv.inst; if (t2 != null) t2.setBrightness(Math.max(0, Math.min(100, m.optInt("v")))); break; }
+                case "bklt": { Tv t2 = Tv.inst; if (t2 != null) t2.setBacklightLevel(m.optInt("v")); break; }
+                case "bl": { Tv t2 = Tv.inst; if (t2 != null) t2.backlight(m.optBoolean("on", true)); quickSoon(this); break; }
+                case "fav": fav(m.optString("pkg"), m.optBoolean("on")); send(apps(false)); break;
                 case "mv": StWatch.move(m.optInt("dx"), m.optInt("dy")); break;
                 case "click": StWatch.click(); break;
                 case "scroll": StWatch.scroll(m.optInt("dy")); break;
@@ -249,6 +275,7 @@ public class Remote {
         private void welcome() throws Exception {
             authed = true;
             clients.add(this);
+            clientsChanged();
             Log.i(Tv.T, "remote: conectat " + name);
             ui.post(() -> { imeOn(); RemoteIme.phoneChanged(); });
             send(new JSONObject().put("t", "ok").put("name", NAME).put("ime", imeReady()));
@@ -296,8 +323,13 @@ public class Remote {
             case "ok": code = android.view.KeyEvent.KEYCODE_DPAD_CENTER; break;
             case "menu": code = android.view.KeyEvent.KEYCODE_MENU; break;
             case "play": code = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+            case "rew": code = android.view.KeyEvent.KEYCODE_MEDIA_REWIND; break;
+            case "ffwd": code = android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD; break;
             default: return;
         }
+        // telefonul e in fundal (notificare): tastatura TV Lite poate sa nu fie activa -> o activam pentru tasta asta
+        if (RemoteIme.key(code)) return;
+        ui.post(this::imeOn);
         for (int i = 0; i < 8; i++) {           // imediat dupa conectare tastatura noastra abia porneste
             if (RemoteIme.key(code)) return;
             sleep(250);
@@ -352,6 +384,39 @@ public class Remote {
             return new JSONObject().put("t", "vol").put("v", a.getStreamVolume(AudioManager.STREAM_MUSIC))
                     .put("max", a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).put("mute", muted);
         } catch (Exception e) { return new JSONObject(); }
+    }
+
+    // ------------------------------------------------------------------ panoul rapid si favorite (de pe telefon)
+
+    private void sendQuick(final Client c) {
+        Tv t = Tv.inst;
+        if (t == null) return;
+        t.quick(q -> new Thread(() -> {
+            try {
+                JSONObject o = new JSONObject().put("t", "quick");
+                JSONArray pic = new JSONArray(), snd = new JSONArray();
+                for (String id : q.picModes) pic.put(new JSONObject().put("id", id).put("name", Main.modeName(id)));
+                for (String id : q.sndModes) snd.put(new JSONObject().put("id", id).put("name", Main.modeName(id)));
+                o.put("pic", pic).put("picCur", q.picMode == null ? "" : q.picMode)
+                 .put("snd", snd).put("sndCur", q.sndMode == null ? "" : q.sndMode)
+                 .put("bright", q.brightness).put("bklt", q.bklt).put("bl", q.backlight);
+                c.send(o);
+            } catch (Exception ignored) { }
+        }).start());
+    }
+
+    private void quickSoon(final Client c) { ui.postDelayed(() -> sendQuick(c), 400); }
+
+    /** Adauga / scoate o aplicatie din favoritele de pe ecranul principal (Main asculta schimbarea). */
+    private synchronized void fav(String pkg, boolean on) {
+        if (pkg == null || pkg.isEmpty()) return;
+        String s = prefs.getString("favs", null);
+        List<String> l = new ArrayList<>(s == null ? Arrays.asList(Main.DEFAULT_FAVS) : Arrays.asList(s.split(",")));
+        l.remove("");
+        l.remove(pkg);
+        if (on) l.add(Math.min(l.size(), 6), pkg);
+        prefs.edit().putString("favs", android.text.TextUtils.join(",", l)).apply();
+        Log.i(Tv.T, "remote: favorit " + pkg + " = " + on);
     }
 
     /** Volum, sursa curenta, ce rula in SmartTube, sursele. */

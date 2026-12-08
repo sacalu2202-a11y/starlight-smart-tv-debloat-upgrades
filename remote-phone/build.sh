@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 T=../tools
 export JAVA_HOME=$(echo $T/jdk-*); export PATH=$JAVA_HOME/bin:$PATH
-BT=$T/sdk/build-tools/34.0.0; AJ=$T/sdk/platforms/android-28/android.jar
+BT=$T/sdk/build-tools/34.0.0; AJ=$T/sdk/platforms/android-35/android.jar
 rm -rf build && mkdir -p build/classes build/dex
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -I $AJ --manifest AndroidManifest.xml -o build/unsigned.apk build/res.zip --java build/gen

@@ -76,8 +76,9 @@ public class Main extends Activity implements Conn.Listener {
     // control
     private FrameLayout sheetLayer, allLayer;
     private LinearLayout sheet, allGrid;
-    private final TextView[] tabBtn = new TextView[3];
-    private final View[] tabView = new View[3];
+    static final int TABS = 4, T_KEYS = 0, T_SWIPE = 1, T_KBD = 2, T_MOUSE = 3;
+    private final TextView[] tabBtn = new TextView[TABS];
+    private final View[] tabView = new View[TABS];
     private int tab;
     private TextView lastKey, mouseInfo, tvText, volLabel;
     private EditText kbd;
@@ -87,6 +88,36 @@ public class Main extends Activity implements Conn.Listener {
     private TextView muteBtn, scrollBtn;
     private int vol, volMax = 100;
     private boolean muted, scrollMode;
+
+    // panoul rapid (imagine si sunet)
+    private LinearLayout quickBox, picRow, sndRow;
+    private android.widget.SeekBar brightBar;
+    private TextView brightLabel, blBtn;
+    private boolean backlightOn = true, brightTouch;
+    private int failCount;
+
+    /** Activitatea vie (pentru notificare): legatura e a ei. */
+    private static volatile Main live;
+
+    // ================================================================== pentru notificare (RemoteService)
+
+    static void cmd(String t, Object... kv) { Main m = live; if (m != null) m.ui.post(() -> { m.send(t, kv); m.idleKick(); }); }
+    static boolean connected() { Main m = live; return m != null && m.conn != null && m.authed; }
+    static String volText() { Main m = live; return m == null || !m.authed ? "" : m.muted ? "mut" : String.valueOf(m.vol); }
+    static String tvName() { Main m = live; return m == null ? "Televizor" : shortName(m.prefs.getString("tvName", "")) + " · TV Lite Remote"; }
+    static void closeFromBackground() { Main m = live; if (m != null) m.ui.post(m::closeLink); }
+
+    private void closeLink() {
+        ui.removeCallbacks(closeIdle);
+        if (conn != null) { conn.close(); conn = null; }
+        authed = false;
+        setStatus(false, "deconectat");
+    }
+
+    /** Fara notificare: legatura mai sta 30 s dupa iesirea din aplicatie, apoi se inchide. */
+    private final Runnable closeIdle = () -> { if (!started) { closeLink(); RemoteService.stop(this); } };
+
+    private void idleKick() { /* serviciul isi reporneste singur numaratoarea la fiecare actiune */ }
 
     // ================================================================== ciclu de viata
 
@@ -116,12 +147,59 @@ public class Main extends Activity implements Conn.Listener {
         sp.setMargins(px(20), 0, px(20), px(104));
         root.addView(snack, sp);
         setContentView(root);
-        show(connectScreen);
+        live = this;
+        // pornire instanta: ce stim de data trecuta, pana se conecteaza
+        if (!prefs.getString("token", "").isEmpty() && !prefs.getString("host", "").isEmpty() && loadCache()) {
+            show(homeScreen);
+            setStatus(false, "Se conectează…");
+        } else show(connectScreen);
+    }
+
+    private java.io.File cacheFile(String n) { return new java.io.File(getCacheDir(), n); }
+
+    private void saveCache(String n, JSONObject m) {
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(cacheFile(n))) { o.write(m.toString().getBytes("UTF-8")); }
+        catch (Exception ignored) { }
+    }
+
+    private JSONObject readCache(String n) {
+        java.io.File f = cacheFile(n);
+        if (!f.exists() || f.length() > 4_000_000) return null;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()];
+            int r = 0; while (r < b.length) { int k = in.read(b, r, b.length - r); if (k < 0) break; r += k; }
+            return new JSONObject(new String(b, 0, r, "UTF-8"));
+        } catch (Exception e) { return null; }
+    }
+
+    private boolean loadCache() {
+        JSONObject a = readCache("apps.json"), st = readCache("state.json"), q = readCache("quick.json");
+        if (a == null && st == null) return false;
+        if (a != null) buildApps(a.optJSONArray("apps"));
+        if (st != null) state(st);
+        if (q != null) quick(q);
+        return true;
+    }
+
+    @Override protected void onDestroy() {
+        if (live == this) live = null;
+        RemoteService.stop(this);
+        if (conn != null) { conn.close(); conn = null; }
+        super.onDestroy();
     }
 
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        ui.removeCallbacks(closeIdle);
+        RemoteService.stop(this);
+        if (conn != null && authed && conn.isOpen()) {
+            // legatura a ramas deschisa cat am fost in fundal
+            send("fg");
+            send("quick");
+            setStatus(true, shortName(prefs.getString("tvName", "")) + " · conectat");
+            return;
+        }
         String host = prefs.getString("host", "");
         if (!host.isEmpty() && !prefs.getString("token", "").isEmpty()) connectTo(host);
         else { show(connectScreen); search(); }
@@ -130,9 +208,19 @@ public class Main extends Activity implements Conn.Listener {
     @Override protected void onStop() {
         super.onStop();
         started = false;
-        ui.removeCallbacksAndMessages(null);
-        if (conn != null) { conn.close(); conn = null; }
-        authed = false;
+        ui.removeCallbacks(hideSnack);
+        if (conn == null || !authed) { if (conn != null) { conn.close(); conn = null; } authed = false; return; }
+        send("bg");
+        // cu notificare: legatura ramane (Vol / Pauza din notificare); fara: se inchide dupa 30 s
+        if (!RemoteService.start(this)) ui.postDelayed(closeIdle, 30_000);
+    }
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("askedNotif", false)) {
+            prefs.edit().putBoolean("askedNotif", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
+        }
     }
 
     @Override public void onBackPressed() {
@@ -206,18 +294,23 @@ public class Main extends Activity implements Conn.Listener {
                 prefs.edit().putString("host", conn.host).putString("tvName", m.optString("name")).apply();
                 codeBox.setVisibility(View.GONE);
                 hideKeyboard(codeField);
+                failCount = 0;
                 setStatus(true, shortName(m.optString("name")) + " · conectat");
                 show(homeScreen);
                 conn.send("apps");
+                conn.send("quick");
+                askNotifications();
                 if (!m.optBoolean("ime", true)) toast("Pe televizor lipsește o permisiune pentru tastatură");
                 break;
-            case "state": state(m); break;
-            case "vol": volState(m); break;
-            case "apps": buildApps(m.optJSONArray("apps")); break;
+            case "state": state(m); saveCache("state.json", m); break;
+            case "vol": volState(m); RemoteService.refresh(); break;
+            case "apps": buildApps(m.optJSONArray("apps")); saveCache("apps.json", m); break;
+            case "quick": quick(m); saveCache("quick.json", m); break;
             case "allapps": showAll(m.optJSONArray("apps")); break;
             case "editor":
+                if (!started) break; // in fundal: nu deschidem tastatura
                 setKbdText(m.optString("text"));
-                openSheet(1);
+                openSheet(T_KBD);
                 kbd.requestFocus();
                 kbd.setSelection(kbd.length());
                 showKeyboard(kbd);
@@ -230,10 +323,11 @@ public class Main extends Activity implements Conn.Listener {
 
     @Override public void onClosed(String why) {
         authed = false;
-        if (!started) return;
+        if (!started) { RemoteService.stop(this); conn = null; return; }
         if (homeScreen.getVisibility() == View.VISIBLE) {
-            setStatus(false, "deconectat · reîncerc…");
-            ui.postDelayed(() -> { if (started && !authed) connectTo(prefs.getString("host", "")); }, 3000);
+            if (++failCount >= 4 && prefs.getString("token", "").isEmpty()) { show(connectScreen); search(); return; }
+            setStatus(false, failCount >= 4 ? "televizorul nu răspunde · reîncerc…" : "deconectat · reîncerc…");
+            ui.postDelayed(() -> { if (started && !authed) connectTo(prefs.getString("host", "")); }, failCount >= 4 ? 6000 : 3000);
         } else {
             connectStatus.setText(why + ". Caut din nou…");
             if (!pairing) search();
@@ -427,6 +521,7 @@ public class Main extends Activity implements Conn.Listener {
         src.addView(srcBox);
         c.addView(src);
         buildSources();
+        c.addView(buildQuick());
 
         FrameLayout.LayoutParams scp = new FrameLayout.LayoutParams(-1, -1);
         scp.bottomMargin = px(96);
@@ -507,6 +602,7 @@ public class Main extends Activity implements Conn.Listener {
             } else {
                 final JSONObject a = list.optJSONObject(i);
                 tile = appTile(a.optString("label"), a.optString("icon", ""), v -> launch(a.optString("pkg"), a.optString("label")));
+                tile.setOnLongClickListener(v -> { favMenu(a, true); return true; });
             }
             r.addView(tile, lp(0, -2, 1));
             n++;
@@ -534,6 +630,21 @@ public class Main extends Activity implements Conn.Listener {
         t.addView(tl, lp(-1, -2, 0));
         t.setOnClickListener(l);
         return t;
+    }
+
+    /** Tii apasat pe o aplicatie: o adaugi / scoti din favoritele de pe televizor. */
+    private void favMenu(final JSONObject a, final boolean isFav) {
+        if (!authed) { toast("Nu sunt conectat la televizor"); return; }
+        final String pkg = a.optString("pkg"), label = a.optString("label");
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(label)
+                .setItems(new String[]{isFav ? "Scoate din favoritele televizorului" : "Adaugă la favoritele televizorului", "Deschide pe televizor"}, (d, w) -> {
+                    if (w == 0) {
+                        send("fav", "pkg", pkg, "on", !isFav);
+                        try { a.put("fav", isFav ? -1 : 99); } catch (Exception ignored) { }
+                        toast(isFav ? label + " scos din favorite" : label + " adăugat la favorite");
+                    } else launch(pkg, label);
+                }).show();
     }
 
     private void launch(String pkg, String label) {
@@ -589,6 +700,99 @@ public class Main extends Activity implements Conn.Listener {
         if (rest != 0) for (int i = rest; i < 3; i++) r.addView(new View(this), lp(0, 1, 1));
     }
 
+    // ================================================================== panoul rapid: imagine si sunet
+
+    private View buildQuick() {
+        quickBox = col(0, 0, 0, 0, px(10));
+        quickBox.addView(section("Imagine și sunet"));
+        LinearLayout card = col(px(14), px(14), px(14), px(14), px(12));
+        card.setBackground(round(CARD, 18));
+        card.addView(tv("Mod imagine", 13, MUTED, false));
+        android.widget.HorizontalScrollView ps = new android.widget.HorizontalScrollView(this);
+        ps.setHorizontalScrollBarEnabled(false);
+        picRow = row(px(8)); ps.addView(picRow); card.addView(ps);
+        card.addView(tv("Mod sunet", 13, MUTED, false));
+        android.widget.HorizontalScrollView ss = new android.widget.HorizontalScrollView(this);
+        ss.setHorizontalScrollBarEnabled(false);
+        sndRow = row(px(8)); ss.addView(sndRow); card.addView(ss);
+        LinearLayout bl = row(px(8));
+        bl.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView sun = new ImageView(this);
+        sun.setImageDrawable(new Ico(Ico.K.SUN, MUTED, px(20)));
+        bl.addView(sun, lp(px(22), px(22), 0));
+        bl.addView(tv("Lumină de fundal", 13, MUTED, false), lp(0, -2, 1));
+        brightLabel = tv("–", 13, TEXT, true);
+        bl.addView(brightLabel);
+        card.addView(bl);
+        brightBar = new android.widget.SeekBar(this);
+        brightBar.setMax(100);
+        brightBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        brightBar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        brightBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            long last;
+            public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
+                if (!user) return;
+                brightLabel.setText(String.valueOf(v));
+                long now = SystemClock.uptimeMillis();
+                if (now - last > 150) { last = now; send("bklt", "v", Math.max(5, v)); }
+            }
+            public void onStartTrackingTouch(android.widget.SeekBar b) { brightTouch = true; }
+            public void onStopTrackingTouch(android.widget.SeekBar b) { brightTouch = false; send("bklt", "v", Math.max(5, b.getProgress())); }
+        });
+        card.addView(brightBar, lp(-1, px(36), 0));
+        blBtn = pill("Stinge ecranul (rămâne sunetul)", CARD2, TEXT, v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            backlightOn = !backlightOn;
+            send("bl", "on", backlightOn);
+            drawBl();
+            toast(backlightOn ? "Ecranul televizorului se aprinde" : "Ecranul televizorului se stinge; sunetul continuă");
+        });
+        card.addView(blBtn, lp(-1, px(48), 0));
+        quickBox.addView(card);
+        quickBox.setVisibility(View.GONE);
+        return quickBox;
+    }
+
+    private void drawBl() {
+        blBtn.setText(backlightOn ? "Stinge ecranul (rămâne sunetul)" : "Aprinde ecranul");
+        blBtn.setBackground(ripple(backlightOn ? CARD2 : SEL, 14));
+        blBtn.setTextColor(backlightOn ? TEXT : PINK);
+    }
+
+    private void quick(JSONObject m) {
+        chips(picRow, m.optJSONArray("pic"), m.optString("picCur"), "pic");
+        chips(sndRow, m.optJSONArray("snd"), m.optString("sndCur"), "snd");
+        int b = m.optInt("bklt", -1);
+        if (!brightTouch) { brightBar.setEnabled(b >= 0); if (b >= 0) brightBar.setProgress(b); brightLabel.setText(b >= 0 ? String.valueOf(b) : "–"); }
+        backlightOn = m.optBoolean("bl", true);
+        drawBl();
+        quickBox.setVisibility((m.optJSONArray("pic") != null && m.optJSONArray("pic").length() > 0) || b >= 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void chips(LinearLayout row, JSONArray opts, String cur, final String cmd) {
+        row.removeAllViews();
+        if (opts == null) return;
+        for (int i = 0; i < opts.length(); i++) {
+            final JSONObject o = opts.optJSONObject(i);
+            boolean on = o.optString("id").equals(cur);
+            TextView t = tv(o.optString("name"), 14, on ? ON_ACCENT : TEXT, on);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(px(16), 0, px(16), 0);
+            t.setBackground(ripple(on ? ACCENT : CARD2, 18));
+            t.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                send(cmd, "id", o.optString("id"));
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    TextView x = (TextView) row.getChildAt(j);
+                    boolean sel = x == v;
+                    x.setBackground(ripple(sel ? ACCENT : CARD2, 18));
+                    x.setTextColor(sel ? ON_ACCENT : TEXT);
+                }
+            });
+            row.addView(t, lp(-2, px(40), 0));
+        }
+    }
+
     // ================================================================== toate aplicatiile
 
     private void buildAll() {
@@ -598,7 +802,10 @@ public class Main extends Activity implements Conn.Listener {
         LinearLayout c = col(px(20), px(16), px(20), 0, px(14));
         LinearLayout head = row(px(10));
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(tv("Toate aplicațiile", 22, TEXT, false), lp(0, -2, 1));
+        LinearLayout ht = col(0, 0, 0, 0, px(2));
+        ht.addView(tv("Toate aplicațiile", 22, TEXT, false));
+        ht.addView(tv("Ține apăsat ca s-o pui la favorite", 12, MUTED, false));
+        head.addView(ht, lp(0, -2, 1));
         head.addView(iconBtn(Ico.K.CLOSE, CARD2, TEXT, 44, "Închide", v -> allLayer.setVisibility(View.GONE)));
         c.addView(head);
         ScrollView sc = new ScrollView(this);
@@ -617,7 +824,9 @@ public class Main extends Activity implements Conn.Listener {
         for (int i = 0; i < list.length(); i++) {
             if (i % 4 == 0) { r = row(px(8)); allGrid.addView(r); }
             final JSONObject a = list.optJSONObject(i);
-            r.addView(appTile(a.optString("label"), a.optString("icon", ""), v -> launch(a.optString("pkg"), a.optString("label"))), lp(0, -2, 1));
+            View tile = appTile(a.optString("label"), a.optString("icon", ""), v -> launch(a.optString("pkg"), a.optString("label")));
+            tile.setOnLongClickListener(v -> { favMenu(a, a.optInt("fav", -1) >= 0); return true; });
+            r.addView(tile, lp(0, -2, 1));
         }
         if (r != null) for (int i = list.length() % 4; i > 0 && i < 4; i++) r.addView(new View(this), lp(0, 1, 1));
         allLayer.setVisibility(View.VISIBLE);
@@ -646,21 +855,23 @@ public class Main extends Activity implements Conn.Listener {
         LinearLayout tabs = row(px(6));
         tabs.setPadding(px(4), px(4), px(4), px(4));
         tabs.setBackground(round(DEEP, 16));
-        String[] names = {"Butoane", "Tastatură", "Mouse"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"Butoane", "Glisare", "Tastatură", "Mouse"};
+        for (int i = 0; i < TABS; i++) {
             final int idx = i;
             TextView t = tv(names[i], 14, TEXT2, true);
             t.setGravity(Gravity.CENTER);
             t.setOnClickListener(v -> selectTab(idx));
             tabBtn[i] = t;
+            t.setTextSize(13);
             tabs.addView(t, lp(0, px(40), 1));
         }
         sheet.addView(tabs);
 
         FrameLayout content = new FrameLayout(this);
-        tabView[0] = buildKeys();
-        tabView[1] = buildKbd();
-        tabView[2] = buildMouse();
+        tabView[T_KEYS] = buildKeys();
+        tabView[T_SWIPE] = buildSwipe();
+        tabView[T_KBD] = buildKbd();
+        tabView[T_MOUSE] = buildMouse();
         for (View v : tabView) content.addView(v, new FrameLayout.LayoutParams(-1, -1));
         sheet.addView(content, lp(-1, 0, 1));
         sheet.addView(buildVolume());
@@ -670,7 +881,8 @@ public class Main extends Activity implements Conn.Listener {
         sheetLayer.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> fitSheet());
         sheetLayer.setVisibility(View.GONE);
         homeScreen.addView(sheetLayer, new FrameLayout.LayoutParams(-1, -1));
-        selectTab(0);
+        int t0 = prefs.getInt("tab", T_KEYS);
+        selectTab(t0 == T_KBD ? T_KEYS : Math.max(0, Math.min(TABS - 1, t0)));
     }
 
     /** Panoul ocupa cel mult 700dp de jos; deasupra ramane o margine prin care se vede ecranul de start. */
@@ -695,13 +907,14 @@ public class Main extends Activity implements Conn.Listener {
 
     private void selectTab(int t) {
         tab = t;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < TABS; i++) {
             boolean on = i == t;
             tabBtn[i].setBackground(on ? round(ACCENT, 12) : null);
             tabBtn[i].setTextColor(on ? ON_ACCENT : TEXT2);
             tabView[i].setVisibility(on ? View.VISIBLE : View.GONE);
         }
-        if (t != 1) hideKeyboard(kbd);
+        if (t != T_KBD) hideKeyboard(kbd);
+        prefs.edit().putInt("tab", t).apply();
     }
 
     private View buildKeys() {
@@ -726,12 +939,24 @@ public class Main extends Activity implements Conn.Listener {
         r.addView(keyBtn(Ico.K.HOME, "Acasă", "home"), lp(0, px(52), 1));
         r.addView(keyBtn(Ico.K.MENU, "Meniu", "menu"), lp(0, px(52), 1));
         c.addView(r, lp(-1, -2, 0));
+        c.addView(mediaRow(), lp(-1, -2, 0));
         lastKey = tv("Apasă un buton: merge direct pe televizor", 13, MUTED, false);
         lastKey.setGravity(Gravity.CENTER);
         c.addView(lastKey, lp(-1, -2, 0));
         ScrollView sc = new ScrollView(this);
         sc.addView(c);
         return sc;
+    }
+
+    /** Pauza / Play si derulare (SmartTube): tastele media ale televizorului. */
+    private View mediaRow() {
+        LinearLayout r = row(px(10));
+        r.addView(keyBtn(Ico.K.REW, "Înapoi", "rew"), lp(0, px(52), 1));
+        View pp = keyBtn(Ico.K.PLAY, "Pauză", "play");
+        pp.setBackground(ripple(SEL, 16));
+        r.addView(pp, lp(0, px(52), 1));
+        r.addView(keyBtn(Ico.K.FFWD, "Înainte", "ffwd"), lp(0, px(52), 1));
+        return r;
     }
 
     private View arrow(Ico.K k, final String key, final String name) {
@@ -760,6 +985,101 @@ public class Main extends Activity implements Conn.Listener {
         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         send("key", "k", k);
         lastKey.setText("Trimis la televizor: " + name);
+    }
+
+    private TextView swipeInfo;
+
+    private View buildSwipe() {
+        LinearLayout c = col(0, 0, 0, 0, px(12));
+        Swipe pad = new Swipe(this);
+        pad.setBackground(stroke(DEEP, 0xFF2A333D, 20));
+        c.addView(pad, lp(-1, 0, 1));
+        LinearLayout r = row(px(10));
+        r.addView(keyBtn(Ico.K.BACK, "Înapoi", "back"), lp(0, px(52), 1));
+        r.addView(keyBtn(Ico.K.HOME, "Acasă", "home"), lp(0, px(52), 1));
+        r.addView(keyBtn(Ico.K.MENU, "Meniu", "menu"), lp(0, px(52), 1));
+        c.addView(r);
+        swipeInfo = tv("Glisează = săgeți · ține degetul la capăt = repetă · atinge = OK", 13, MUTED, false);
+        swipeInfo.setGravity(Gravity.CENTER);
+        c.addView(swipeInfo, lp(-1, -2, 0));
+        return c;
+    }
+
+    /** Zona de glisare: sus/jos/stanga/dreapta = sageti, atingere = OK, degetul tinut la capat = repeta. */
+    class Swipe extends View {
+        float sx, sy;
+        long down;
+        String dir;
+        boolean sent;
+        final Paint arrow = new Paint(Paint.ANTI_ALIAS_FLAG), hint = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float flashA;
+        String flashDir;
+        final Runnable repeat = new Runnable() {
+            @Override public void run() {
+                if (dir == null) return;
+                fire(dir);
+                postDelayed(this, 150);
+            }
+        };
+
+        Swipe(Context c) {
+            super(c);
+            hint.setColor(DIM); hint.setTextSize(13 * dp * getResources().getConfiguration().fontScale); hint.setTextAlign(Paint.Align.CENTER);
+            arrow.setColor(0xFF3A4552); arrow.setStyle(Paint.Style.STROKE); arrow.setStrokeWidth(3 * dp); arrow.setStrokeCap(Paint.Cap.ROUND);
+            glow.setColor(ACCENT); glow.setStyle(Paint.Style.STROKE); glow.setStrokeWidth(4 * dp); glow.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        private void fire(String d) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            send("key", "k", d);
+            flashDir = d; flashA = 1; invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, a = 14 * dp, m = 34 * dp;
+            c.drawText("Glisează aici", cx, cy + 5 * dp, hint);
+            String[] ds = {"up", "down", "left", "right"};
+            for (String d : ds) {
+                Paint p = d.equals(flashDir) && flashA > 0 ? glow : arrow;
+                float x = d.equals("left") ? m : d.equals("right") ? w - m : cx, y = d.equals("up") ? m : d.equals("down") ? h - m : cy;
+                if (d.equals("up")) { c.drawLine(x - a, y + a / 2, x, y - a / 2, p); c.drawLine(x, y - a / 2, x + a, y + a / 2, p); }
+                if (d.equals("down")) { c.drawLine(x - a, y - a / 2, x, y + a / 2, p); c.drawLine(x, y + a / 2, x + a, y - a / 2, p); }
+                if (d.equals("left")) { c.drawLine(x + a / 2, y - a, x - a / 2, y, p); c.drawLine(x - a / 2, y, x + a / 2, y + a, p); }
+                if (d.equals("right")) { c.drawLine(x - a / 2, y - a, x + a / 2, y, p); c.drawLine(x + a / 2, y, x - a / 2, y + a, p); }
+            }
+            if (flashA > 0) { flashA -= 0.12f; postInvalidateOnAnimation(); }
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    sx = e.getX(); sy = e.getY(); down = SystemClock.uptimeMillis(); dir = null; sent = false;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - sx, dy = e.getY() - sy, th = 36 * dp;
+                    if (Math.abs(dx) < th && Math.abs(dy) < th) break;
+                    String d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+                    if (!d.equals(dir)) {
+                        removeCallbacks(repeat);
+                        dir = d; sent = true;
+                        fire(d);
+                        postDelayed(repeat, 450);
+                    }
+                    // o noua glisare din locul in care e degetul acum (poti schimba directia fara sa ridici degetul)
+                    if (Math.abs(dx) > th * 3 || Math.abs(dy) > th * 3) { sx = e.getX(); sy = e.getY(); }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                    removeCallbacks(repeat);
+                    if (!sent && SystemClock.uptimeMillis() - down < 400) { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); send("key", "k", "ok"); flashDir = null; }
+                    dir = null;
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(repeat); dir = null; break;
+            }
+            return true;
+        }
     }
 
     private View buildKbd() {

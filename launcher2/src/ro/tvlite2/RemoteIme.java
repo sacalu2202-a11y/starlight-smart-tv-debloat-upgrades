@@ -28,7 +28,7 @@ public class RemoteIme extends InputMethodService {
     /** Tastatura proprie se porneste din panoul rapid (implicit: oprita, ramane tastatura sistemului). */
     static boolean own(android.content.Context c) { return c.getSharedPreferences("p", MODE_PRIVATE).getBoolean("ownKb", false); }
 
-    private boolean phone() { Remote r = Remote.get(); return r != null && r.anyClient(); }
+    private boolean phone() { Remote r = Remote.get(); return r != null && r.anyFg(); }
 
     @Override public boolean onEvaluateInputViewShown() { return editing && !phone() && own(this); }
     @Override public boolean onEvaluateFullscreenMode() { return false; }
@@ -152,9 +152,10 @@ public class RemoteIme extends InputMethodService {
         editing = ed;
         Remote r = Remote.get();
         if (r == null) return;
-        if (!r.anyClient()) {
-            // nimeni conectat: daca nu folosim tastatura proprie, inapoi la tastatura obisnuita
-            if (!own(this)) Remote.restoreIme(this);
+        if (!r.anyFg()) {
+            // niciun telefon cu aplicatia deschisa: cand chiar se scrie ceva (camp de text), inapoi la tastatura obisnuita.
+            // Fara camp de text ramanem activi, ca tastele din notificarea telefonului (Pauza) sa ajunga.
+            if (ed && !own(this)) Remote.restoreIme(this);
             return;
         }
         try {

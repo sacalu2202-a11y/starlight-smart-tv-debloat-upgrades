@@ -12,7 +12,7 @@ Multe televizoare ieftine (Starlight, Vortex, Allview, NEI, Kiano, Sharp/Hitachi
 |---|---|
 | [`debloat/`](debloat) | Liste de aplicații de dezactivat, pe etape (1 = sigur … 4 = riscant), scripturi de dezactivare / restaurare, limitare rulare în fundal |
 | [`launcher2/`](launcher2) | **TV Lite 2** — launcher nou (≈100 KB): surse TV/HDMI cu imagine live mică (PIP), TV online cu 121 canale gratuite, ghid TV (EPG), „Continuă” (ultimul canal / ultimul clip SmartTube), canale și aplicații favorite, vreme, screensaver, panou rapid (mod imagine/sunet, luminozitate, stinge ecranul), **tastatură proprie pentru telecomandă, opțională** (QWERTY cu ă â î ș ț, cifre/simboluri; se pornește din Panou rapid), server pentru telecomanda de pe telefon |
-| [`remote-phone/`](remote-phone) | **TV Lite Remote** — aplicație Android pentru telefon: D-pad, tastatură, mouse/touchpad, asociere cu cod de 4 cifre |
+| [`remote-phone/`](remote-phone) | **TV Lite Remote** — aplicație Android pentru telefon: D-pad, glisare, tastatură, mouse/touchpad, Pauză/derulare, volum, mod imagine/sunet, lumină de fundal, favorite (ține apăsat), notificare cu volum și Pauză când e în fundal, asociere cu cod de 4 cifre |
 | [`launcher/`](launcher) | TV Lite 1 — prima versiune, foarte simplă (20 KB) |
 | [`piptest/`](piptest) | Test minim pentru fereastra video mică (PIP) prin API-ul CVTE |
 | [`apk/`](apk) | APK-uri gata compilate |
@@ -55,7 +55,7 @@ tools/sdk/build-tools/34.0.0/
 tools/sdk/platforms/android-28/android.jar
 ```
 
-Le poți instala cu Android `cmdline-tools`: `sdkmanager --sdk_root=tools/sdk "build-tools;34.0.0" "platforms;android-28"`. La prima compilare `build.sh` generează o cheie de semnare nouă (cheile mele nu sunt publicate, deci un APK compilat de tine nu se poate instala peste unul din `apk/` fără dezinstalare).
+Le poți instala cu Android `cmdline-tools`: `sdkmanager --sdk_root=tools/sdk "build-tools;34.0.0" "platforms;android-28" "platforms;android-35"` (android-35 doar pentru aplicația de telefon). La prima compilare `build.sh` generează o cheie de semnare nouă (cheile mele nu sunt publicate, deci un APK compilat de tine nu se poate instala peste unul din `apk/` fără dezinstalare).
 
 ## Avertisment
 
