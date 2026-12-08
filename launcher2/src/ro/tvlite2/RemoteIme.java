@@ -25,8 +25,8 @@ public class RemoteIme extends InputMethodService {
 
     private Kb kb;
 
-    /** Tastatura proprie e aleasa in panoul rapid (implicit: da). */
-    static boolean own(android.content.Context c) { return c.getSharedPreferences("p", MODE_PRIVATE).getBoolean("ownKb", true); }
+    /** Tastatura proprie se porneste din panoul rapid (implicit: oprita, ramane tastatura sistemului). */
+    static boolean own(android.content.Context c) { return c.getSharedPreferences("p", MODE_PRIVATE).getBoolean("ownKb", false); }
 
     private boolean phone() { Remote r = Remote.get(); return r != null && r.anyClient(); }
 
