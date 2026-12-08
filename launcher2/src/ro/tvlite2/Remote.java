@@ -305,12 +305,28 @@ public class Remote {
 
     private AudioManager am() { return (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE); }
 
+    /** Volumul boxelor prin API-ul CVTE (AudioManager singur nu se aude pe acest TV). */
     void vol(int d) {
+        Tv t = Tv.inst;
+        if (t != null && t.speakerReady()) {
+            int cur = t.speakerVolume();
+            if (cur >= 0) {
+                if (t.speakerMuted()) t.setSpeakerMute(false);
+                int v = Math.max(0, Math.min(100, cur + (d > 0 ? 1 : -1)));
+                t.setSpeakerVolume(v);
+                // tine si volumul Android la fel, ca tastele telecomenzii IR sa continue de aici
+                try { am().setStreamVolume(AudioManager.STREAM_MUSIC, Math.min(v, am().getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0); } catch (Exception ignored) { }
+                sendVolSoon();
+                return;
+            }
+        }
         am().adjustStreamVolume(AudioManager.STREAM_MUSIC, d > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
         sendVolSoon();
     }
 
     void mute() {
+        Tv t = Tv.inst;
+        if (t != null && t.speakerReady() && t.setSpeakerMute(!t.speakerMuted())) { sendVolSoon(); return; }
         if (Build.VERSION.SDK_INT >= 23)
             am().adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
         sendVolSoon();
@@ -320,6 +336,11 @@ public class Remote {
 
     JSONObject volState() {
         try {
+            Tv t = Tv.inst;
+            if (t != null && t.speakerReady()) {
+                int v = t.speakerVolume();
+                if (v >= 0) return new JSONObject().put("t", "vol").put("v", v).put("max", 100).put("mute", t.speakerMuted());
+            }
             AudioManager a = am();
             boolean muted = Build.VERSION.SDK_INT >= 23 && a.isStreamMute(AudioManager.STREAM_MUSIC);
             return new JSONObject().put("t", "vol").put("v", a.getStreamVolume(AudioManager.STREAM_MUSIC))

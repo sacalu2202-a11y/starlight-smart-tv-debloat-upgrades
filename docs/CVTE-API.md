@@ -27,11 +27,16 @@ Clasele AIDL (`com.cvte.tv.api.aidl.*`) sunt în `cn.cvte.tv.api.jar`, în `BOOT
 | `getTVApiScreenWindow()` | fereastra video: `eventScreenWindowSetPipValue(x, y, w, h)` (pixeli în 1920×1080), `eventScreenWindowSetFull()`, `eventScreenWindowMute(boolean)`, `eventScreenWindowReset()` |
 | `getTVApiPictureControl()` | `eventGetPictureModeOptions()`, `eventGetCurrentPictureMode()`, `eventSetCurrentPictureMode(EnumModeOptionId)`; `eventPictureControlGetValue/SetValue(EnumPictureControlItem.PICTURE_BRIGHTNESS, int)` |
 | `getTVApiSoundEq()` | `eventGetSoundModeOptions()`, `eventGetCurrentSoundMode()`, setare mod sunet |
+| `getTVApiSoundSpeakerOut()` | **volumul real al boxelor**: `eventSoundSpeakerOutGetVolume()`, `eventSoundSpeakerOutSetVolume(int 0–100)`, `eventSoundSpeakerOutIsMute()`, `eventSoundSpeakerOutSetMute(boolean)` (vezi mai jos) |
 | `getTVApiSystemBacklight()` | `eventSystemBacklightEnable(false)` = stinge ecranul, sunetul continuă; orice tastă îl aprinde |
 
 ID-uri surse pe acest model: **TV (antenă) = 0, AV = 1, HDMI 1 = 2, HDMI 2 = 3.**
 
 Modul de imagine e salvat **per sursă** (ex. Android/IPTV pe `VIVID`, HDMI pe `MOVIE`).
+
+## Volumul: atenție
+
+Volumul Android (`AudioManager`, `STREAM_MUSIC`) **nu se aude** dacă e schimbat din cod. Ajunge în boxe doar când vine de la o tastă reală de volum: un serviciu CVTE copiază atunci valoarea în `g_audio__volume_all`. Pentru volum din aplicație (ex. telecomanda de pe telefon) folosește `getTVApiSoundSpeakerOut().eventSoundSpeakerOutSetVolume(v)`. Ca tastele telecomenzii IR să continue de la aceeași valoare, setează și `STREAM_MUSIC` la `v`.
 
 ## Deschiderea ecranului TV pe tot ecranul
 

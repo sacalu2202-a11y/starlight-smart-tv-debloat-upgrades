@@ -25,12 +25,15 @@ final class Tv {
 
     private final Handler bg;
     private final Handler ui;
-    private volatile Object src, win, pic, snd, bl;
+    private volatile Object src, win, pic, snd, bl, spk;
+    /** Ultima instanta (pentru telecomanda de pe telefon). */
+    static volatile Tv inst;
     private boolean bound;
     private Listener listener;
 
     Tv(Handler ui) {
         this.ui = ui;
+        inst = this;
         HandlerThread t = new HandlerThread("tv-api");
         t.start();
         bg = new Handler(t.getLooper());
@@ -63,6 +66,7 @@ final class Tv {
                     try { pic = m.getClass().getMethod("getTVApiPictureControl").invoke(m); } catch (Throwable e) { Log.w(T, "pic: " + e); }
                     try { snd = m.getClass().getMethod("getTVApiSoundEq").invoke(m); } catch (Throwable e) { Log.w(T, "snd: " + e); }
                     try { bl = m.getClass().getMethod("getTVApiSystemBacklight").invoke(m); } catch (Throwable e) { Log.w(T, "bl: " + e); }
+                    try { spk = m.getClass().getMethod("getTVApiSoundSpeakerOut").invoke(m); } catch (Throwable e) { Log.w(T, "spk: " + e); }
                     try { Quick q = readQuick(); Log.i(T, "quick: pic=" + q.picMode + " " + q.picModes + " snd=" + q.sndMode + " " + q.sndModes + " bright=" + q.brightness + " bl=" + q.backlight); } catch (Throwable e) { Log.w(T, "quick", e); }
                     final List<Source> list = sources();
                     ui.post(new Runnable() { @Override public void run() { if (listener != null) listener.onSources(list); } });
@@ -106,6 +110,28 @@ final class Tv {
     void pip(int x, int y, int w, int h) {
         call("pip " + x + "," + y + "," + w + "," + h, win, "eventScreenWindowSetPipValue",
                 new Class<?>[]{int.class, int.class, int.class, int.class}, x, y, w, h);
+    }
+
+    // ------------------------------------------------------------------ volumul boxelor
+    // Pe CVTE volumul Android (STREAM_MUSIC) NU ajunge in boxe decat cand vine de la o tasta reala;
+    // schimbat din cod (AudioManager) nu se aude. Volumul real se seteaza aici. Apeluri sincrone: NU de pe firul UI.
+
+    boolean speakerReady() { return spk != null; }
+
+    int speakerVolume() {
+        try { return ((Number) inv(spk, "eventSoundSpeakerOutGetVolume")).intValue(); } catch (Throwable e) { Log.w(T, "vol get " + e); return -1; }
+    }
+
+    boolean setSpeakerVolume(int v) {
+        try { Object r = inv(spk, "eventSoundSpeakerOutSetVolume", v); Log.i(T, "vol " + v + " = " + r); return true; } catch (Throwable e) { Log.w(T, "vol set " + e); return false; }
+    }
+
+    boolean speakerMuted() {
+        try { return (Boolean) inv(spk, "eventSoundSpeakerOutIsMute"); } catch (Throwable e) { Log.w(T, "mute get " + e); return false; }
+    }
+
+    boolean setSpeakerMute(boolean m) {
+        try { Object r = inv(spk, "eventSoundSpeakerOutSetMute", m); Log.i(T, "spk mute " + m + " = " + r); return true; } catch (Throwable e) { Log.w(T, "mute set " + e); return false; }
     }
 
     void full() { call("full", win, "eventScreenWindowSetFull", new Class<?>[0]); }
