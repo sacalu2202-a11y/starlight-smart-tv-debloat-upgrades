@@ -70,7 +70,7 @@ public class Main extends Activity implements Conn.Listener {
     private TextView nowTitle, nowSub;
     private View nowFill;
     private JSONArray sources = new JSONArray();
-    private String curSrc = "";
+    private String curSrc = "", lastCh = "";
     private TextView snack;
 
     // control
@@ -468,6 +468,7 @@ public class Main extends Activity implements Conn.Listener {
         JSONArray s = m.optJSONArray("sources");
         if (s != null && s.length() > 0) sources = s;
         curSrc = m.optString("cur", "");
+        lastCh = m.optString("iptv", "");
         buildSources();
         JSONObject st = m.optJSONObject("st");
         if (st == null) { nowBox.setVisibility(View.GONE); return; }
@@ -544,6 +545,7 @@ public class Main extends Activity implements Conn.Listener {
     private void buildSources() {
         srcBox.removeAllViews();
         java.util.List<String[]> items = new java.util.ArrayList<>(); // nume, subtitlu, id ("pkg:" pentru aplicatii)
+        items.add(new String[]{"TV Online", lastCh.isEmpty() ? "canale internet" : lastCh, "iptv"});
         if (sources.length() == 0) {
             items.add(new String[]{"TV", "antenă", "0"}); items.add(new String[]{"AV", "", "1"});
             items.add(new String[]{"HDMI 1", "", "2"}); items.add(new String[]{"HDMI 2", "", "3"});
@@ -567,7 +569,11 @@ public class Main extends Activity implements Conn.Listener {
             if (!sub.isEmpty()) b.addView(tv(sub, 11, on ? PINK : MUTED, false));
             b.setMinimumHeight(px(56));
             b.setOnClickListener(v -> {
-                if (it[2].startsWith("pkg:")) {
+                if (it[2].equals("iptv")) {
+                    send("iptv");
+                    curSrc = it[0]; buildSources();
+                    toast("Pornește TV Online pe televizor");
+                } else if (it[2].startsWith("pkg:")) {
                     send("launch", "pkg", it[2].substring(4));
                     toast(it[2].endsWith("settings") ? "Se deschid setările televizorului" : "Televizorul trece pe ecranul de start");
                     if (it[2].endsWith("home")) { curSrc = ""; buildSources(); }

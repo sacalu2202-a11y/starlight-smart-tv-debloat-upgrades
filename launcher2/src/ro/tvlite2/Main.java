@@ -201,7 +201,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             if (i.hasExtra("src")) {
                 int id = i.getIntExtra("src", -99);
                 if (id == -99) gotoTv(); else selectInput(id, i.getStringExtra("srcName"));
-            } else if (i.getBooleanExtra("cont", false)) openSmartTube();
+            } else if (i.getBooleanExtra("iptv", false)) enterTv(validCh(prefs.getInt("lastCh", 0)));
+            else if (i.getBooleanExtra("cont", false)) openSmartTube();
         }
     }
 
@@ -868,7 +869,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         Channels.Ch c = chs.get(idx);
         if (c == null) return;
         curCh = idx;
-        prefs.edit().putString("lastType", "iptv").putInt("lastCh", idx).apply();
+        Channels.Ch lc = chs.get(idx);
+        prefs.edit().putString("lastType", "iptv").putInt("lastCh", idx).putString("lastChName", lc != null ? lc.num + " · " + lc.name : "").apply();
         releasePlayer();
         final MediaPlayer m = new MediaPlayer();
         mp = m;

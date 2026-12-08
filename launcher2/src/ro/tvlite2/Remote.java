@@ -237,6 +237,7 @@ public class Remote {
                 case "launch": launch(m.optString("pkg")); break;
                 case "src": source(m.optInt("id", -99), m.optString("name")); break;
                 case "cont": main(new Intent().putExtra("cont", true)); break;
+                case "iptv": main(new Intent().putExtra("iptv", true)); break;
                 case "mv": StWatch.move(m.optInt("dx"), m.optInt("dy")); break;
                 case "click": StWatch.click(); break;
                 case "scroll": StWatch.scroll(m.optInt("dy")); break;
@@ -364,7 +365,8 @@ public class Remote {
         }
         o.put("sources", src);
         String type = prefs.getString("lastType", "");
-        o.put("cur", "input".equals(type) ? prefs.getString("lastInputName", "") : "");
+        o.put("cur", "input".equals(type) ? prefs.getString("lastInputName", "") : "iptv".equals(type) ? "TV Online" : "");
+        o.put("iptv", prefs.getString("lastChName", ""));
         String st = prefs.getString("stTitle", "");
         if (!st.isEmpty()) {
             JSONObject s = new JSONObject().put("title", st).put("sub", prefs.getString("stSub", ""))
