@@ -1,0 +1,6 @@
+com.zeasn.services.general
+cn.zeasn.cvte.mtk.vstoresubclient
+com.zeasn.tv.assistant.cvte
+com.android.documentsui
+com.android.captiveportallogin
+com.android.location.fused

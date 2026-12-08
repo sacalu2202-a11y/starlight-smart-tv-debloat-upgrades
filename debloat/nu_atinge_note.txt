@@ -1,0 +1,1 @@
+# com.ecloud.eshare.server - dezinstalat DOAR pentru user 0 pe 2026-12-08 (pm uninstall -k --user 0; pornea oricum, fiind "persistent"). Readus de restaurare.sh cu readucere/readu.jar (testat 2026-12-08).

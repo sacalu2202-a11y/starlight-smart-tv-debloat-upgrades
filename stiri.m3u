@@ -1,0 +1,19 @@
+#EXTM3U x-tvg-url="https://epgshare01.online/epgshare01/epg_ripper_RO1.xml.gz"
+#EXTINF:-1 tvg-id="Digi.24.ro" tvg-logo="https://i.imgur.com/qmRnD0M.png" group-title="Stiri",Digi 24
+https://edge-ar.rcs-rds.ro/digi24ar/index.m3u8
+#EXTINF:-1 tvg-id="Antena.3.CNN.ro" tvg-logo="https://static.wikia.nocookie.net/logopedia/images/8/82/Antena_3_CNN_2022_v1.png/revision/latest/scale-to-width-down/512" group-title="Stiri",Antena 3 CNN
+https://live77cdn2.antenaplay.ro/live2_aws4_sdi02/live2_aws4_sdi02_5000k.m3u8
+#EXTINF:-1 tvg-id="TVR.Info.ro" tvg-logo="https://i.imgur.com/7oE7ThR.png" group-title="Stiri",TVR Info
+https://tvr-info.lg.mncdn.com/tvrinfo/smil:tvrinfo.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="Euronews.Romania.ro" tvg-logo="https://i.imgur.com/jUOVUXt.png" group-title="Stiri",Euronews Romania
+https://hls02ns.antenaplay.ro/hls/euronews-ro-sd/index.m3u8
+#EXTINF:-1 tvg-id="B1.TV.ro" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/B1_TV_logo.svg/330px-B1_TV_logo.svg.png" group-title="Stiri",B1 TV
+https://hls02ns.antenaplay.ro/hls/b1-tv-hd/index.m3u8
+#EXTINF:-1 tvg-id="Prima.News.ro" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/Prima_News_logo_2022.svg/330px-Prima_News_logo_2022.svg.png" group-title="Stiri",Prima News
+https://hls02ns.antenaplay.ro/hls/prima-news-hd/index.m3u8
+#EXTINF:-1 tvg-logo="https://i.imgur.com/f6xEIAr.png" group-title="Stiri",Observator News
+https://live77cdn2.antenaplay.ro/live_ObservatorNews/live_ObservatorNews.m3u8
+#EXTINF:-1 tvg-id="Aleph.News.ro" tvg-logo="https://i.imgur.com/qPRQZMI.png" group-title="Stiri",Aleph News
+https://stream-aleph.m.ro/Aleph/ngrp:Alephnewsmain.stream_all/playlist.m3u8
+#EXTINF:-1 tvg-logo="https://i.imgur.com/P1ZbVRg.png" group-title="Stiri",Informatia TV
+https://informatia.streamnet.ro/mobile_tv/informatiatv.m3u8

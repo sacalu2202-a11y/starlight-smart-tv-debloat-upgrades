@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/stwatch_desc"
+    android:packageNames="org.smarttube.stable,org.smarttube.beta,com.liskovsoft.smarttubetv"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:notificationTimeout="1500"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"/>

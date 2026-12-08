@@ -1,0 +1,18 @@
+# unelte mari (JDK, Android SDK, jadx) - vezi README, sectiunea "Compilare"
+tools/
+# copii de siguranta personale (APK-uri de la terti, stari vechi)
+backup/
+# fisiere generate la compilare
+**/build/
+*.idsig
+launcher/*.apk
+launcher2/*.apk
+remote-phone/*.apk
+piptest/*.apk
+*.old
+# cheile de semnare NU se publica (fiecare isi face cheia lui; build.sh o genereaza)
+*.keystore
+*.jks
+# notite personale
+rezumat-pentru-chat.md
+debloat/readucere/cls/

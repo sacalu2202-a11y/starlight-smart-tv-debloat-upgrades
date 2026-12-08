@@ -1,0 +1,3 @@
+org.localsend.localsend_app
+com.alphainventor.filemanager
+com.ottplay.ottplay
