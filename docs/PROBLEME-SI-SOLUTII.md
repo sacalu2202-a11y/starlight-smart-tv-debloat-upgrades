@@ -8,7 +8,7 @@
 - **WebView-ul de sistem e versiunea 51 și nu se poate actualiza** (se acceptă doar `com.android.webview` semnat de producător) → aplicațiile cu interfață web modernă apar goale.
 - **Aplicațiile „persistente” de sistem (ex. EShare) pornesc chiar dezactivate.** Singura soluție: `pm uninstall -k --user 0 <pachet>` (păstrează APK-ul în /system). Android 7 nu are `pm install-existing`; pentru readucere folosește `debloat/readucere/readu.jar` (`restaurare.sh` o face).
 - **Nu face niciodată `pm install -r` pe un APK odexat din /system**: eșuează cu „code is missing” și pachetul dispare din PackageManager până la repornire.
-- **`BOOT_COMPLETED` nu ajunge la aplicațiile instalate de utilizator** pe acest firmware.
+- **`BOOT_COMPLETED` ajunge târziu și nu e de încredere** pe acest firmware: la început nu ajungea deloc la TV Lite 2; după ce serviciul de accesibilitate a primit `directBootAware="true"` a ajuns (câteva secunde după pornire). Nu te baza pe el: TV Lite 2 își repară starea și din `Main.onCreate/onResume`.
 - **Rezoluția (`wm size`) am lăsat-o neschimbată**: panoul (V236BJ1) e nativ 1080p, iar API-ul CVTE lucrează în coordonate 1920×1080.
 
 ## Servicii de accesibilitate

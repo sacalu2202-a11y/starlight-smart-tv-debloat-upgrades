@@ -16,7 +16,7 @@ You are helping someone modify a budget Android smart TV. This file is the dense
 - Persistent system apps ignore disable; use `pm uninstall -k --user 0`. Android 7 has no `pm install-existing` and `pm hide` is denied; restore with `debloat/readucere/readu.jar` (app_process calling `IPackageManager.installExistingPackageAsUser`).
 - Never `pm install -r` an odexed /system APK (fails "code is missing" and drops the package until reboot).
 - Disabling a HOME-capable package clears the default launcher → re-run `cmd package set-home-activity`.
-- `BOOT_COMPLETED` is not delivered to user apps on this firmware.
+- `BOOT_COMPLETED` is unreliable on this firmware (not delivered at first; later observed arriving a few seconds after boot once a directBootAware component existed). Don't depend on it.
 - Android 7 removes a non-encryption-aware app's accessibility service from `enabled_accessibility_services` at every boot; `am force-stop` on the app also removes it. Re-add via `settings put secure ...` (app holds `WRITE_SECURE_SETTINGS` granted with `pm grant`).
 - Use `adb shell -n` inside `while read` loops.
 
