@@ -15,7 +15,7 @@ Multe televizoare ieftine (Starlight, Vortex, Allview, NEI, Kiano, Sharp/Hitachi
 | [`remote-phone/`](remote-phone) | **TV Lite Remote** — aplicație Android pentru telefon: D-pad, glisare, tastatură, mouse/touchpad, Pauză/derulare, volum, mod imagine/sunet, lumină de fundal, favorite (ține apăsat), notificare cu volum și Pauză când e în fundal, asociere cu cod de 4 cifre |
 | [`launcher/`](launcher) | TV Lite 1 — prima versiune, foarte simplă (20 KB) |
 | [`piptest/`](piptest) | Test minim pentru fereastra video mică (PIP) prin API-ul CVTE |
-| [`apk/`](apk) | APK-uri gata compilate |
+| [`apk/`](apk) | APK-uri gata compilate (și la [Releases](../../releases/latest), mai ușor de descărcat de pe telefon) |
 | [`canale.m3u`](canale.m3u), [`stiri.m3u`](stiri.m3u) | Liste IPTV cu canale românești **gratuite și legale** (din [iptv-org](https://github.com/iptv-org/iptv), filtrate) |
 | [`docs/`](docs) | [API-ul CVTE](docs/CVTE-API.md), [probleme și soluții](docs/PROBLEME-SI-SOLUTII.md) |
 
