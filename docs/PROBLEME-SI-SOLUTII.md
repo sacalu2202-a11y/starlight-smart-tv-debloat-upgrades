@@ -14,6 +14,8 @@
 ## Servicii de accesibilitate
 
 - **Android 7 scoate serviciul de accesibilitate al unei aplicații din `enabled_accessibility_services` la fiecare pornire** dacă aplicația nu e „encryption-aware” (în jurnal: *non-encryption-aware*). `directBootAware="true"` pe serviciu nu a fost suficient. Soluția din TV Lite 2: launcherul îl adaugă la loc la fiecare pornire (`Remote.selfHeal()`), folosind permisiunea `WRITE_SECURE_SETTINGS` dată prin `pm grant`.
+- **După `adb install -r`, serviciul de accesibilitate poate rămâne blocat** (trecut în setări, dar `dumpsys accessibility` arată `services:{}`): Android 7 îl ține în starea „se conectează” până la repornire. Comutarea `accessibility_enabled` nu ajută; repornește TV-ul.
+- **Bara de volum CVTE apare doar la tastele IR.** Când volumul vine din cod (telefon), TV Lite 2 desenează propria bară printr-o fereastră `TYPE_ACCESSIBILITY_OVERLAY` din StWatch, deci apare peste orice aplicație.
 - **`am force-stop` pe o aplicație cu serviciu de accesibilitate îl scoate din lista de servicii active.** Repune-l cu `settings put secure enabled_accessibility_services ...` + `accessibility_enabled 1`.
 
 ## Instalare / testare prin ADB

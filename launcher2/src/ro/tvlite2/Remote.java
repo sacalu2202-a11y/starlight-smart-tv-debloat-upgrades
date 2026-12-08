@@ -314,6 +314,7 @@ public class Remote {
                 if (t.speakerMuted()) t.setSpeakerMute(false);
                 int v = Math.max(0, Math.min(100, cur + (d > 0 ? 1 : -1)));
                 t.setSpeakerVolume(v);
+                StWatch.showVolume(v, 100, false);
                 // tine si volumul Android la fel, ca tastele telecomenzii IR sa continue de aici
                 try { am().setStreamVolume(AudioManager.STREAM_MUSIC, Math.min(v, am().getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0); } catch (Exception ignored) { }
                 sendVolSoon();
@@ -326,7 +327,10 @@ public class Remote {
 
     void mute() {
         Tv t = Tv.inst;
-        if (t != null && t.speakerReady() && t.setSpeakerMute(!t.speakerMuted())) { sendVolSoon(); return; }
+        if (t != null && t.speakerReady()) {
+            boolean m = !t.speakerMuted();
+            if (t.setSpeakerMute(m)) { StWatch.showVolume(Math.max(0, t.speakerVolume()), 100, m); sendVolSoon(); return; }
+        }
         if (Build.VERSION.SDK_INT >= 23)
             am().adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
         sendVolSoon();

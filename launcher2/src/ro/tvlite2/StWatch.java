@@ -134,6 +134,90 @@ public class StWatch extends AccessibilityService {
     }
 
     /** Sageata de mouse desenata pe ecran. */
+    // ------------------------------------------------------------------ bara de volum
+    // Bara CVTE apare doar la tastele IR; cand volumul vine de pe telefon o desenam noi, peste orice aplicatie.
+    private VolView vol;
+    private final Runnable hideVol = () -> { if (vol != null) vol.setVisibility(android.view.View.GONE); };
+
+    /** Arata bara de volum ~2,5 s. Se poate apela de pe orice fir. */
+    static void showVolume(final int v, final int max, final boolean muted) {
+        final StWatch s = inst;
+        if (s == null) return;
+        s.ui.post(() -> s.doVolume(v, max, muted));
+    }
+
+    private void doVolume(int v, int max, boolean muted) {
+        if (vol == null) {
+            float d = getResources().getDisplayMetrics().density;
+            vol = new VolView(this);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams((int) (380 * d), (int) (64 * d),
+                    android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            lp.y = (int) (36 * d);
+            try { ((android.view.WindowManager) getSystemService(WINDOW_SERVICE)).addView(vol, lp); }
+            catch (Exception e) { Log.w(Tv.T, "vol overlay: " + e); vol = null; return; }
+        }
+        vol.set(v, max, muted);
+        vol.setVisibility(android.view.View.VISIBLE);
+        ui.removeCallbacks(hideVol);
+        ui.postDelayed(hideVol, 2500);
+    }
+
+    static class VolView extends android.view.View {
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Path icon = new android.graphics.Path();
+        final android.graphics.RectF r = new android.graphics.RectF();
+        int v, max = 100; boolean muted;
+        final float d;
+        VolView(android.content.Context c) { super(c); d = c.getResources().getDisplayMetrics().density; }
+        void set(int v, int max, boolean muted) { this.v = v; this.max = Math.max(1, max); this.muted = muted; invalidate(); }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), cy = h / 2;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(0xF01C2329);
+            r.set(0, 0, w, h); c.drawRoundRect(r, h / 2, h / 2, p);
+            // difuzor
+            float x0 = 24 * d, s = 9 * d;
+            int ic = muted ? 0xFFFFB4B4 : 0xFFE8EDF2;
+            p.setColor(ic);
+            icon.reset();
+            icon.moveTo(x0, cy - s * 0.45f); icon.lineTo(x0 + s * 0.7f, cy - s * 0.45f); icon.lineTo(x0 + s * 1.5f, cy - s * 1.1f);
+            icon.lineTo(x0 + s * 1.5f, cy + s * 1.1f); icon.lineTo(x0 + s * 0.7f, cy + s * 0.45f); icon.lineTo(x0, cy + s * 0.45f); icon.close();
+            c.drawPath(icon, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2.2f * d); p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            float ax = x0 + s * 2.1f;
+            if (muted) {
+                c.drawLine(ax, cy - s * 0.6f, ax + s * 1.2f, cy + s * 0.6f, p);
+                c.drawLine(ax, cy + s * 0.6f, ax + s * 1.2f, cy - s * 0.6f, p);
+            } else {
+                r.set(ax - s * 0.9f, cy - s * 0.9f, ax + s * 0.9f, cy + s * 0.9f); c.drawArc(r, -45, 90, false, p);
+                if (v > max / 2) { r.set(ax - s * 1.6f, cy - s * 1.6f, ax + s * 1.6f, cy + s * 1.6f); c.drawArc(r, -45, 90, false, p); }
+            }
+            // bara
+            float bx = 72 * d, bw = w - bx - 74 * d, bh = 6 * d;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(0x33FFFFFF);
+            r.set(bx, cy - bh / 2, bx + bw, cy + bh / 2); c.drawRoundRect(r, bh / 2, bh / 2, p);
+            float f = muted ? 0 : Math.max(0, Math.min(1, v / (float) max));
+            if (f > 0) {
+                p.setColor(0xFFFFB4B4);
+                r.set(bx, cy - bh / 2, bx + Math.max(bh, bw * f), cy + bh / 2); c.drawRoundRect(r, bh / 2, bh / 2, p);
+            }
+            // numarul
+            p.setColor(ic);
+            p.setTextSize(22 * d);
+            p.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            p.setTextAlign(android.graphics.Paint.Align.RIGHT);
+            String t = muted ? "mut" : String.valueOf(v);
+            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText(t, w - 26 * d, cy - (fm.ascent + fm.descent) / 2, p);
+        }
+    }
+
     static class CursorView extends android.view.View {
         final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         final android.graphics.Paint line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
