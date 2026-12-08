@@ -11,7 +11,7 @@ Multe televizoare ieftine (Starlight, Vortex, Allview, NEI, Kiano, Sharp/Hitachi
 | Folder | Ce e |
 |---|---|
 | [`debloat/`](debloat) | Liste de aplicații de dezactivat, pe etape (1 = sigur … 4 = riscant), scripturi de dezactivare / restaurare, limitare rulare în fundal |
-| [`launcher2/`](launcher2) | **TV Lite 2** — launcher nou (≈100 KB): surse TV/HDMI cu imagine live mică (PIP), TV online cu 121 canale gratuite, ghid TV (EPG), „Continuă” (ultimul canal / ultimul clip SmartTube), canale și aplicații favorite, vreme, screensaver, panou rapid (mod imagine/sunet, luminozitate, stinge ecranul), server pentru telecomanda de pe telefon |
+| [`launcher2/`](launcher2) | **TV Lite 2** — launcher nou (≈100 KB): surse TV/HDMI cu imagine live mică (PIP), TV online cu 121 canale gratuite, ghid TV (EPG), „Continuă” (ultimul canal / ultimul clip SmartTube), canale și aplicații favorite, vreme, screensaver, panou rapid (mod imagine/sunet, luminozitate, stinge ecranul), **tastatură proprie pentru telecomandă** (QWERTY cu ă â î ș ț, cifre/simboluri), server pentru telecomanda de pe telefon |
 | [`remote-phone/`](remote-phone) | **TV Lite Remote** — aplicație Android pentru telefon: D-pad, tastatură, mouse/touchpad, asociere cu cod de 4 cifre |
 | [`launcher/`](launcher) | TV Lite 1 — prima versiune, foarte simplă (20 KB) |
 | [`piptest/`](piptest) | Test minim pentru fereastra video mică (PIP) prin API-ul CVTE |
@@ -37,10 +37,10 @@ Multe televizoare ieftine (Starlight, Vortex, Allview, NEI, Kiano, Sharp/Hitachi
    # opțional, pentru „Continuă SmartTube” și Home/Înapoi de pe telefon:
    adb shell settings put secure enabled_accessibility_services ro.tvlite2/ro.tvlite2.StWatch
    adb shell settings put secure accessibility_enabled 1
-   # pentru tastatura telefonului:
+   # pentru tastatura TV Lite (pe ecran și de pe telefon):
    adb shell pm grant ro.tvlite2 android.permission.WRITE_SECURE_SETTINGS
    ```
-   Lista de canale e inclusă în aplicație. Orașul pentru vreme se alege din **Panou rapid (tasta MENU) → Vremea: oraș**.
+   Lista de canale e inclusă în aplicație. Orașul pentru vreme se alege din **Panou rapid (tasta MENU) → Vremea: oraș**. Tot acolo: **Tastatură pe ecran: TV Lite / Google**.
 5. **Telecomanda pe telefon:** instalează `apk/tv-lite-remote-telefon.apk` pe telefon (Android 8+), telefonul și TV-ul în aceeași rețea Wi-Fi, apoi introdu codul afișat pe TV.
 
 Înapoi la launcherul original: `adb shell cmd package set-home-activity --user 0 cn.zeasn.launcher.vstoresubclient.cvte/com.zeasn.smart.tv.ui.WelcomeActivity` (dacă nu l-ai dezactivat la etapa 4).

@@ -1465,6 +1465,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             }
         });
         qSection("ALTELE");
+        qRow(new QRow("Tastatură pe ecran") {
+            String value() { return RemoteIme.own(Main.this) ? "TV Lite" : "Google"; }
+            void change(int d) {
+                boolean own = !RemoteIme.own(Main.this);
+                prefs.edit().putBoolean("ownKb", own).apply();
+                if (own) Remote.useOwnIme(Main.this); else Remote.restoreIme(Main.this);
+            }
+        });
         qRow(new QRow("Vremea pe ore și zile") {
             String value() { return "OK"; }
             boolean arrows() { return false; }

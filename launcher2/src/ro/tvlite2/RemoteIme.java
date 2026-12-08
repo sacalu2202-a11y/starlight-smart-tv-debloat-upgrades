@@ -13,8 +13,9 @@ import android.view.inputmethod.InputConnection;
 
 import org.json.JSONObject;
 
-/** Tastatura invizibila TV Lite: activa doar cat e conectat telefonul.
- *  Trimite in aplicatia de pe ecran tastele (sageti, OK, Inapoi, Meniu) si textul scris pe telefon. */
+/** Tastatura TV Lite.
+ *  - Cu telefonul conectat e invizibila: trimite in aplicatia de pe ecran tastele si textul scris pe telefon.
+ *  - Fara telefon (si cu optiunea "Tastatură: TV Lite" pornita) arata pe ecran tastatura Kb, folosita din telecomanda. */
 public class RemoteIme extends InputMethodService {
     private static volatile RemoteIme inst;
     private static volatile boolean editing;
@@ -22,8 +23,127 @@ public class RemoteIme extends InputMethodService {
     @Override public void onCreate() { super.onCreate(); inst = this; Log.i(Tv.T, "ime: pornit"); }
     @Override public void onDestroy() { if (inst == this) inst = null; super.onDestroy(); }
 
-    @Override public boolean onEvaluateInputViewShown() { return false; }
+    private Kb kb;
+
+    /** Tastatura proprie e aleasa in panoul rapid (implicit: da). */
+    static boolean own(android.content.Context c) { return c.getSharedPreferences("p", MODE_PRIVATE).getBoolean("ownKb", true); }
+
+    private boolean phone() { Remote r = Remote.get(); return r != null && r.anyClient(); }
+
+    @Override public boolean onEvaluateInputViewShown() { return editing && !phone() && own(this); }
     @Override public boolean onEvaluateFullscreenMode() { return false; }
+
+    /** Telefonul s-a conectat / deconectat: ascunde sau arata tastatura de pe ecran. */
+    static void phoneChanged() {
+        final RemoteIme i = inst;
+        if (i == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (!i.editing) return;
+            if (i.onEvaluateInputViewShown()) i.requestShowSelf(0); else i.requestHideSelf(0);
+        });
+    }
+
+    @Override public android.view.View onCreateInputView() {
+        kb = new Kb(this);
+        kb.listener = this::onKb;
+        return kb;
+    }
+
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        if (kb == null) return;
+        if (!restarting) kb.reset();
+        int action = info == null ? 0 : info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        boolean noAction = info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
+        boolean multi = info != null && (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+        kb.enterLabel = multi || noAction ? "⏎" : action == EditorInfo.IME_ACTION_SEARCH ? "Caută" : action == EditorInfo.IME_ACTION_GO ? "Mergi"
+                : action == EditorInfo.IME_ACTION_SEND ? "Trimite" : action == EditorInfo.IME_ACTION_NEXT ? "Următorul" : action == EditorInfo.IME_ACTION_DONE ? "Gata" : "OK";
+        int cls = info == null ? 0 : info.inputType & InputType.TYPE_MASK_CLASS;
+        if ((cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) != kb.symbols) kb.toggleSymbols();
+        // majuscula la inceput de propozitie, daca aplicatia o cere
+        kb.shift = info != null && info.initialCapsMode != 0 && current().isEmpty();
+        refreshText();
+    }
+
+    private boolean password() {
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info == null) return false;
+        int v = info.inputType & InputType.TYPE_MASK_VARIATION;
+        return v == InputType.TYPE_TEXT_VARIATION_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || v == (InputType.TYPE_NUMBER_VARIATION_PASSWORD & InputType.TYPE_MASK_VARIATION);
+    }
+
+    private void refreshText() {
+        if (kb == null) return;
+        EditorInfo info = getCurrentInputEditorInfo();
+        String t = current();
+        if (password()) t = t.replaceAll(".", "•");
+        String h = info != null && info.hintText != null ? info.hintText.toString() : "Scrie cu săgețile și OK";
+        kb.setText(t, h);
+    }
+
+    @Override public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
+        super.onUpdateSelection(os, oe, ns, ne, cs, ce);
+        refreshText();
+    }
+
+    private void onKb(String k, boolean repeat) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        if (repeat && !k.equals(Kb.DEL) && !k.equals(Kb.LEFT) && !k.equals(Kb.RIGHT)) return;
+        switch (k) {
+            case Kb.SHIFT:
+                if (kb.caps) { kb.caps = false; kb.shift = false; }
+                else if (kb.shift) { kb.caps = true; kb.shift = false; }
+                else kb.shift = true;
+                kb.invalidate();
+                return;
+            case Kb.SYM: case Kb.ABC: kb.toggleSymbols(); return;
+            case Kb.DEL:
+                CharSequence sel = ic.getSelectedText(0);
+                if (sel != null && sel.length() > 0) ic.commitText("", 1); else key(KeyEvent.KEYCODE_DEL);
+                break;
+            case Kb.SPACE: ic.commitText(" ", 1); break;
+            case Kb.LEFT: key(KeyEvent.KEYCODE_DPAD_LEFT); break;
+            case Kb.RIGHT: key(KeyEvent.KEYCODE_DPAD_RIGHT); break;
+            case Kb.ENTER: enter(); break;
+            case Kb.HIDE: requestHideSelf(0); return;
+            default:
+                Kb.Key cur = kb.cur();
+                ic.commitText(kb.charFor(cur), 1);
+                if (kb.shift) { kb.shift = false; kb.invalidate(); }
+        }
+        refreshText();
+    }
+
+    private boolean kbShown() { return kb != null && isInputViewShown() && kb.isShown(); }
+
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        if (kbShown()) {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    if (kb.atTop()) requestHideSelf(0); else kb.move(-1, 0);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: kb.move(1, 0); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: kb.move(0, -1); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: kb.move(0, 1); return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    kb.press(e.getRepeatCount() > 0); return true;
+                case KeyEvent.KEYCODE_BACK:
+                    requestHideSelf(0); return true;
+            }
+        }
+        return super.onKeyDown(code, e);
+    }
+
+    @Override public boolean onKeyUp(int code, KeyEvent e) {
+        if (kbShown()) switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER: case KeyEvent.KEYCODE_BACK:
+                return true;
+        }
+        return super.onKeyUp(code, e);
+    }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
@@ -33,8 +153,8 @@ public class RemoteIme extends InputMethodService {
         Remote r = Remote.get();
         if (r == null) return;
         if (!r.anyClient()) {
-            // nimeni conectat: inapoi la tastatura obisnuita, ca sa poti scrie cu telecomanda
-            Remote.restoreIme(this);
+            // nimeni conectat: daca nu folosim tastatura proprie, inapoi la tastatura obisnuita
+            if (!own(this)) Remote.restoreIme(this);
             return;
         }
         try {

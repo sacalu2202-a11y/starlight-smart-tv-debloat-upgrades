@@ -81,7 +81,8 @@ public class Remote {
             if (Settings.Secure.getInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1)
                 Settings.Secure.putInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
             Remote r = inst;
-            if (r == null || !r.anyClient()) restoreIme(c);
+            if (RemoteIme.own(c)) useOwnIme(c);
+            else if (r == null || !r.anyClient()) restoreIme(c);
         } catch (Throwable t) { Log.w(Tv.T, "selfHeal: " + t); }
     }
 
@@ -192,7 +193,7 @@ public class Remote {
                 clients.remove(this);
                 tx.shutdown();
                 try { sock.close(); } catch (Exception ignored) { }
-                if (authed && clients.isEmpty()) ui.postDelayed(() -> { if (clients.isEmpty()) imeOff(); }, 1500);
+                if (authed && clients.isEmpty()) ui.postDelayed(() -> { if (clients.isEmpty()) { imeOff(); RemoteIme.phoneChanged(); } }, 1500);
             }
         }
 
@@ -248,7 +249,7 @@ public class Remote {
             authed = true;
             clients.add(this);
             Log.i(Tv.T, "remote: conectat " + name);
-            ui.post(Remote.this::imeOn);
+            ui.post(() -> { imeOn(); RemoteIme.phoneChanged(); });
             send(new JSONObject().put("t", "ok").put("name", NAME).put("ime", imeReady()));
             send(state());
             String ed = RemoteIme.editorText();
@@ -454,20 +455,25 @@ public class Remote {
      *  iar tastatura obisnuita nu mai apare pe ecran. */
     void imeOn() {
         if (!imeReady()) { Log.w(Tv.T, "remote: lipseste WRITE_SECURE_SETTINGS"); return; }
-        try {
-            String cur = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-            if (IME_ID.equals(cur)) return;
-            if (cur != null && !cur.isEmpty()) prefs.edit().putString("prevIme", cur).apply();
-            String en = Settings.Secure.getString(ctx.getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS);
-            if (en == null) en = "";
-            if (!(":" + en + ":").contains(":" + IME_ID + ":"))
-                Settings.Secure.putString(ctx.getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS, en.isEmpty() ? IME_ID : en + ":" + IME_ID);
-            Settings.Secure.putString(ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD, IME_ID);
-            Log.i(Tv.T, "remote: tastatura TV Lite activa (inainte: " + cur + ")");
-        } catch (Throwable t) { Log.w(Tv.T, "remote imeOn: " + t); }
+        useOwnIme(ctx);
     }
 
-    void imeOff() { restoreIme(ctx); }
+    /** Face tastatura TV Lite cea implicita (tine minte tastatura de dinainte, pentru revenire). */
+    static void useOwnIme(Context c) {
+        try {
+            String cur = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (IME_ID.equals(cur)) return;
+            if (cur != null && !cur.isEmpty()) c.getSharedPreferences("p", Context.MODE_PRIVATE).edit().putString("prevIme", cur).apply();
+            String en = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS);
+            if (en == null) en = "";
+            if (!(":" + en + ":").contains(":" + IME_ID + ":"))
+                Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS, en.isEmpty() ? IME_ID : en + ":" + IME_ID);
+            Settings.Secure.putString(c.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD, IME_ID);
+            Log.i(Tv.T, "remote: tastatura TV Lite activa (inainte: " + cur + ")");
+        } catch (Throwable t) { Log.w(Tv.T, "useOwnIme: " + t); }
+    }
+
+    void imeOff() { if (!RemoteIme.own(ctx)) restoreIme(ctx); }
 
     /** Pune la loc tastatura obisnuita (si dupa o cadere a aplicatiei). */
     static void restoreIme(Context c) {
