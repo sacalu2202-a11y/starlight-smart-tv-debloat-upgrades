@@ -68,6 +68,16 @@ Video-ul de la antenă/HDMI e pe un **plan hardware sub interfață**. Ca să-l 
 3. `eventScreenWindowSetPipValue(x, y, w, h)` cu coordonatele găurii, în pixeli 1920×1080.
 4. La ieșire: `eventScreenWindowSetFull()`. Ca să oprești sunetul sursei când nu se vede: `eventScreenWindowMute(true)`.
 
+## Evenimente (semnal HDMI)
+
+`ITvApiManager.addNotifyListener(INotifyListener)` primește `onNotify(String action, Bundle extras)`. Interfața e în BOOTCLASSPATH, deci aplicația îi dă un `Binder` propriu (`attachInterface(null, "com.cvte.tv.api.aidl.INotifyListener")`, tranzacția 1: `readString`, apoi `Bundle` dacă `readInt() != 0`), învelit cu `INotifyListener$Stub.asInterface(binder)`.
+
+- `notifySystemSignalChange` (`enumSignalStatus` = `SIGNAL_LOST` / `SIGNAL_LOCKED` / `SIGNAL_NORMAL`…) vine **doar pentru sursa pornită**. După orice comutare (și după `eventScreenWindowMute(true)` urmat de `false`) vine întâi un `LOST` de tranziție, apoi `NORMAL` în ~1 s dacă aparatul trimitea deja pe portul acela; un laptop mutat pe alt port reface legătura în 4–5 s.
+- `notifySystemInputSourcePlugInOutStatus` există în API, dar firmware-ul **nu-l trimite**, iar `status` din lista de surse e mereu `INPUT_STATUS_CONNECTED`. Placa are un singur receptor HDMI activ, așa că starea porturilor nepornite nu se poate afla fără să comuți pe ele.
+- `eventScreenWindowMute(true)` mută televizorul pe sursa Android (`INPUTSOURCE_APP`); cât timp e așa nu vin evenimente HDMI.
+
+TV Lite 2 urmărește deci doar ultima sursă folosită (previzualizarea) și întreabă dacă vrei să comuți când apare semnal pe ea.
+
 ## Cum am găsit metodele
 
 Launcherul original e odexat. API-ul e în `/system/framework/arm/boot-cn.cvte.tv.api.oat`: am extras dex-ul din `.oat` (caută antetul `dex\n035`), am corectat suma de control adler32 și l-am deschis cu [jadx](https://github.com/skylot/jadx). Numărul tranzacției pentru `getTVApiScreenWindow` e 125.

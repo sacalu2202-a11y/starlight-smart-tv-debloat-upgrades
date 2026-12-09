@@ -78,6 +78,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     private Tv tv;
     private Channels chs;
     private List<Tv.Source> sources = new ArrayList<>();
+    // semnal HDMI: rezultatul ultimei verificari, eticheta de pe butonul sursei
+    private final java.util.Map<Integer, Boolean> sigMap = new java.util.HashMap<>();
+    private final java.util.Map<Integer, TextView> srcSub = new java.util.HashMap<>();
+    private AlertDialog sigDialog;
     private final List<App> apps = new ArrayList<>();
 
     // vederi
@@ -136,6 +140,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         Remote.selfHeal(this);
         chs = Channels.load(this);
         tv = new Tv(ui);
+        tv.signalListener = this::onLiveSignal;
         setContentView(buildUi());
         showSources(null);
         liveTile.post(() -> { if (getCurrentFocus() == null || getCurrentFocus() == wxTemp.getParent()) liveTile.requestFocus(); });
@@ -182,6 +187,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         if (screenOff) screenOn();
         stopPreview(!leavingToTv);
         leavingToTv = false;
+        if (sigDialog != null && sigDialog.isShowing()) sigDialog.dismiss();
     }
 
     @Override protected void onDestroy() {
@@ -596,6 +602,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         b.addView(r, lp(-2, -2, 0));
         if (sub != null) {
             TextView s = text(sub, 12, live ? 0xFFFFB4B4 : MUTED);
+            s.setTag("sub");
             LinearLayout.LayoutParams sp = lp(-2, -2, 0); sp.topMargin = px(4);
             b.addView(s, sp);
         }
@@ -619,14 +626,71 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         if (list == null || list.isEmpty()) {
             addSrc(sourceButton("Ecran TV", "ultima sursă", false, v -> gotoTv(), "Deschide ecranul TV al televizorului."), 1);
         } else {
+            srcSub.clear();
             for (final Tv.Source s : list) {
                 String nm = nice(s.name);
-                addSrc(sourceButton(nm, "TV".equalsIgnoreCase(s.name) ? "antenă" : null, false, v -> selectInput(s.id, nm),
-                        "Comută pe " + nm + "."), 1);
+                boolean hdmi = isHdmi(s);
+                View b = sourceButton(nm, "TV".equalsIgnoreCase(s.name) ? "antenă" : hdmi ? "" : null, false, v -> selectInput(s.id, nm),
+                        "Comută pe " + nm + "." + (hdmi ? " Eticheta arată dacă aparatul de pe " + nm + " trimite imagine." : ""));
+                if (hdmi) { TextView t = b.findViewWithTag("sub"); srcSub.put(s.id, t); paintSig(s.id); }
+                addSrc(b, 1);
             }
         }
         addSrc(sourceButton("Setări", "televizor", false, v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS)),
                 "Setările televizorului."), 1);
+    }
+
+    // ================================================================== semnal HDMI
+
+    private static boolean isHdmi(Tv.Source s) { return s.name != null && s.name.toUpperCase(java.util.Locale.ROOT).contains("HDMI"); }
+
+    private boolean sigOn() { return prefs.getBoolean("sigAsk", true); }
+
+    /** Eticheta apare doar pe ultima sursa folosita: doar pe ea o urmareste televizorul. */
+    private void paintSig(int id) {
+        TextView t = srcSub.get(id);
+        if (t == null) return;
+        boolean watched = "input".equals(prefs.getString("lastType", "")) && prefs.getInt("lastInput", -1) == id
+                && prefs.getBoolean("liveInput", true);
+        Boolean v = sigOn() && watched ? sigMap.get(id) : null;
+        t.setText(v == null ? "" : v ? "● semnal" : "fără semnal");
+        t.setTextColor(v != null && v ? 0xFF7BE495 : MUTED);
+        t.setVisibility(v == null ? View.GONE : View.VISIBLE);
+    }
+
+    /** Semnalul sursei pornite de launcher (previzualizarea sau sursa pe tot ecranul) s-a schimbat. */
+    private void onLiveSignal(int id, boolean present) {
+        if (!srcSub.containsKey(id)) return;
+        gotSignal(id, present);
+    }
+
+    /** @return true daca a aparut intrebarea de comutare */
+    private boolean gotSignal(int id, boolean present) {
+        Boolean prev = sigMap.put(id, present);
+        paintSig(id);
+        // prima verificare doar retine starea; intrebam doar cand semnalul APARE
+        boolean ask = present && prev != null && !prev && resumed && mode == HOME && sigOn();
+        if (ask) askSwitch(id);
+        if (!present && sigDialog != null && sigDialog.isShowing() && id == (Integer) sigDialog.getWindow().getDecorView().getTag()) { sigDialog.dismiss(); }
+        return ask;
+    }
+
+    private void askSwitch(final int id) {
+        if (!resumed || mode != HOME) return;
+        String nm = "HDMI";
+        for (Tv.Source s : sources) if (s.id == id) nm = nice(s.name);
+        final String name = nm;
+        if (sigDialog != null && sigDialog.isShowing()) sigDialog.dismiss();
+        sigDialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Semnal pe " + name)
+                .setMessage("Aparatul de pe " + name + " a pornit. Comuți acum?")
+                .setPositiveButton("Comută", (d, w) -> selectInput(id, name))
+                .setNegativeButton("Nu acum", null)
+                .create();
+        sigDialog.getWindow().getDecorView().setTag(id);
+        sigDialog.show();
+        final AlertDialog d = sigDialog;
+        ui.postDelayed(() -> { if (d.isShowing()) d.dismiss(); }, 20000);
     }
 
     private static String nice(String n) {
@@ -1430,9 +1494,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     }
 
     private QRow toggleRow(String label, final String key, final String on, final String off) {
+        return toggleRow(label, key, on, off, true);
+    }
+
+    private QRow toggleRow(String label, final String key, final String on, final String off, final boolean def) {
         return new QRow(label) {
-            String value() { return prefs.getBoolean(key, true) ? on : off; }
-            void change(int d) { prefs.edit().putBoolean(key, !prefs.getBoolean(key, true)).apply(); applyHomePrefs(true); }
+            String value() { return prefs.getBoolean(key, def) ? on : off; }
+            void change(int d) { prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply(); applyHomePrefs(true); }
         };
     }
 
@@ -1455,6 +1523,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         qSection("ECRAN PRINCIPAL");
         qRow(toggleRow("Continuă live: antenă / HDMI", "liveInput", "pornit", "oprit"));
         qRow(toggleRow("Continuă live: TV Online", "liveIptv", "pornit", "oprit"));
+        qRow(toggleRow("Semnal HDMI: etichetă + întrebare", "sigAsk", "pornit", "oprit"));
+        qSection("LA PORNIREA TELEVIZORULUI");
+        qRow(toggleRow("Pornire de la zero (priză)", "bootHome", "launcher", "ultima sursă"));
+        qRow(toggleRow("Trezire din sleep (telecomandă)", "wakeHome", "launcher", "unde era", false));
         qRow(toggleRow("Rândul „Canale favorite”", "showChFav", "arată", "ascunde"));
         qRow(toggleRow("Internet: semnal și viteză", "showNet", "arată", "ascunde"));
         qRow(toggleRow("Telefon conectat (telecomandă)", "showPhone", "arată", "ascunde"));
@@ -1595,6 +1667,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
     /** Aplica optiunile din panou pe ecranul principal. */
     private void applyHomePrefs(boolean fromPanel) {
+        for (Integer id : srcSub.keySet()) paintSig(id);
         boolean fav = prefs.getBoolean("showChFav", true);
         chHead.setVisibility(fav ? View.VISIBLE : View.GONE);
         chFavRow.setVisibility(fav ? View.VISIBLE : View.GONE);

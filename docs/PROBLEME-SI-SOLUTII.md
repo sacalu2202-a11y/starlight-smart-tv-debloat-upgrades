@@ -35,3 +35,9 @@
 ## Ghid TV (EPG)
 
 - Sursă: [epgshare01](https://epgshare01.online/) `epg_ripper_RO1.xml.gz` (~1,8 MB), descărcat la 8 ore, filtrat pe `tvg-id`-urile din listă (~2000 de emisiuni, ~9 s pe acest TV).
+
+## Pornire și sleep
+
+- Butonul de oprire de pe telecomandă = **sleep** (suspendare în RAM): `SCREEN_OFF`, apoi după ~12 s `PM: suspend entry`. La trezire vine `SCREEN_ON` în ~0,15 s și sistemul reia aplicația de dinainte. Ținut apăsat lung = „oprire alimentare” = pornire de la zero la următoarea aprindere.
+- La pornirea de la zero, firmware-ul deschide aplicația TV (`TV_HOME`) pe ultima sursă; `BOOT_COMPLETED` vine ~3 s mai târziu. TV Lite 2 (opțiunea „Pornire de la zero”, implicit launcher) deschide atunci launcherul, încă o dată după 4 s. Testat: merge.
+- **De reparat:** opțiunea „Trezire din sleep → launcher” (`wakeHome`, `StWatch` ascultă `SCREEN_ON`) încă nu merge — televizorul revine tot unde era. De verificat cu logurile: dacă `SCREEN_ON` ajunge la `StWatch` după instalare, dacă cei 500 ms sunt prea puțini față de reluarea `TvSettingActivity`.

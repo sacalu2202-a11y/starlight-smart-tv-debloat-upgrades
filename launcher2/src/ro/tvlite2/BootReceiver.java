@@ -12,5 +12,6 @@ public class BootReceiver extends BroadcastReceiver {
         Log.i(Tv.T, "boot: " + i.getAction());
         Remote.selfHeal(c);
         Remote.start(c);
+        Wake.boot(c.getApplicationContext());
     }
 }

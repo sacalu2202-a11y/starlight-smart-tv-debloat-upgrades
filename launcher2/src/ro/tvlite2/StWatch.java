@@ -44,6 +44,13 @@ public class StWatch extends AccessibilityService {
             Log.i(Tv.T, "StWatch: deblocat, pornesc");
             Remote.selfHeal(StWatch.this);
             Remote.start(StWatch.this);
+            Wake.boot(getApplicationContext());
+        }
+    };
+
+    private final android.content.BroadcastReceiver screenRx = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+            if (unlocked()) Wake.screenOn(getApplicationContext());
         }
     };
 
@@ -52,9 +59,15 @@ public class StWatch extends AccessibilityService {
         inst = this;
         if (unlocked()) Remote.start(this);
         else registerReceiver(unlockRx, new android.content.IntentFilter(android.content.Intent.ACTION_USER_UNLOCKED));
+        // SCREEN_ON vine doar la receptoare inregistrate din cod; serviciul asta ruleaza mereu
+        registerReceiver(screenRx, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
     }
 
-    @Override public boolean onUnbind(android.content.Intent i) { if (inst == this) inst = null; return super.onUnbind(i); }
+    @Override public boolean onUnbind(android.content.Intent i) {
+        try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
+        if (inst == this) inst = null;
+        return super.onUnbind(i);
+    }
 
     static void global(int action) { StWatch s = inst; if (s != null) s.performGlobalAction(action); }
 

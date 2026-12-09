@@ -25,7 +25,7 @@ final class Tv {
 
     private final Handler bg;
     private final Handler ui;
-    private volatile Object src, win, pic, snd, bl, spk;
+    private volatile Object src, win, pic, snd, bl, spk, sig;
     /** Ultima instanta (pentru telecomanda de pe telefon). */
     static volatile Tv inst;
     private boolean bound;
@@ -66,8 +66,15 @@ final class Tv {
                     try { pic = m.getClass().getMethod("getTVApiPictureControl").invoke(m); } catch (Throwable e) { Log.w(T, "pic: " + e); }
                     try { snd = m.getClass().getMethod("getTVApiSoundEq").invoke(m); } catch (Throwable e) { Log.w(T, "snd: " + e); }
                     try { bl = m.getClass().getMethod("getTVApiSystemBacklight").invoke(m); } catch (Throwable e) { Log.w(T, "bl: " + e); }
+                    try { sig = m.getClass().getMethod("getTVApiSystemSignal").invoke(m); } catch (Throwable e) { Log.w(T, "sig: " + e); }
                     try { spk = m.getClass().getMethod("getTVApiSoundSpeakerOut").invoke(m); } catch (Throwable e) { Log.w(T, "spk: " + e); }
                     try { Quick q = readQuick(); Log.i(T, "quick: pic=" + q.picMode + " " + q.picModes + " snd=" + q.sndMode + " " + q.sndModes + " bright=" + q.brightness + " bl=" + q.backlight); } catch (Throwable e) { Log.w(T, "quick", e); }
+                    try {
+                        Class<?> ni = Class.forName("com.cvte.tv.api.aidl.INotifyListener");
+                        Object nl = Class.forName("com.cvte.tv.api.aidl.INotifyListener$Stub").getMethod("asInterface", IBinder.class).invoke(null, notifyBinder);
+                        m.getClass().getMethod("addNotifyListener", ni).invoke(m, nl);
+                        Log.i(T, "notify listener ok");
+                    } catch (Throwable e) { Log.w(T, "notify listener", e); }
                     final List<Source> list = sources();
                     ui.post(new Runnable() { @Override public void run() { if (listener != null) listener.onSources(list); } });
                 } catch (Throwable e) { Log.e(T, "tv api", e); }
@@ -75,6 +82,67 @@ final class Tv {
         }
         @Override public void onServiceDisconnected(ComponentName n) { src = null; win = null; }
     };
+
+    /** Evenimente CVTE (onNotify(String action, Bundle)); clasa Stub e in BOOTCLASSPATH, deci primim apelul pe un Binder al nostru. */
+    private final android.os.Binder notifyBinder = new android.os.Binder() {
+        { attachInterface(null, "com.cvte.tv.api.aidl.INotifyListener"); }
+        @Override protected boolean onTransact(int code, android.os.Parcel d, android.os.Parcel r, int flags) {
+            if (code != 1) { try { return super.onTransact(code, d, r, flags); } catch (Exception e) { return false; } }
+            try {
+                d.enforceInterface("com.cvte.tv.api.aidl.INotifyListener");
+                String a = d.readString();
+                android.os.Bundle b = d.readInt() != 0 ? android.os.Bundle.CREATOR.createFromParcel(d) : null;
+                onNotify(a, b);
+            } catch (Throwable e) { Log.w(T, "notify", e); }
+            if (r != null) r.writeNoException();
+            return true;
+        }
+    };
+
+    // ------------------------------------------------------------------ semnal HDMI
+    // Placa are un singur receptor HDMI activ: televizorul anunta doar semnalul sursei pornite
+    // (notifySystemSignalChange). PlugInOutStatus exista in API dar firmware-ul nu-l trimite.
+    // Deci urmarim doar sursa pornita de launcher (previzualizarea = ultima sursa folosita).
+
+    interface SignalListener { void onSignal(int id, boolean present); }
+
+    /** Ascultatorul semnalului sursei pornite (apelat pe firul UI). */
+    volatile SignalListener signalListener;
+    /** Sursa pornita de noi si inca afisata (-1 = Android / necunoscut). */
+    private volatile int liveId = -1;
+    private volatile long lastSwitch, normalAt;
+
+    static boolean present(String s) { return s != null && !"SIGNAL_LOST".equals(s); }
+
+    private void report(final int id, final boolean p) {
+        final SignalListener l = signalListener;
+        if (l != null && id >= 0) ui.post(() -> l.onSignal(id, p));
+    }
+
+    private void onNotify(String a, android.os.Bundle b) {
+        if (!"notifySystemSignalChange".equals(a) || b == null) return;
+        b.setClassLoader(Tv.class.getClassLoader());
+        String s = String.valueOf(b.get("enumSignalStatus"));
+        if ("SIGNAL_LOCKED".equals(s)) return; // intermediar, urmeaza NORMAL
+        long now = android.os.SystemClock.uptimeMillis();
+        Log.i(T, "semnal " + s + " (sursa " + liveId + ")");
+        if (present(s)) normalAt = now;
+        // dupa o comutare vine mereu un LOST de tranzitie; daca semnalul chiar lipseste, decide checkAfterSwitch
+        else if (now - lastSwitch < 6000) return;
+        report(liveId, present(s));
+    }
+
+    private String signalNow() {
+        try { return String.valueOf(inv(sig, "eventSystemSignalGetSignalState")); } catch (Throwable e) { return null; }
+    }
+
+    /** Un laptop mutat pe alt port reface legatura in 4-5 s; daca nici dupa 6 s nu e semnal, nu e. */
+    private void checkAfterSwitch(final int id, final long t0) {
+        bg.postDelayed(() -> {
+            if (liveId != id || lastSwitch != t0 || normalAt > t0) return;
+            report(id, present(signalNow()));
+        }, 6000);
+    }
 
     private List<Source> sources() throws Exception {
         List<Source> out = new ArrayList<>();
@@ -105,7 +173,30 @@ final class Tv {
         }});
     }
 
-    void setSource(int id) { call("source " + id, src, "eventSystemInputSourceSetInputSource", new Class<?>[]{int.class}, id); }
+    void setSource(final int id) {
+        bg.post(() -> {
+            if (src == null) return;
+            try {
+                // deja pe sursa asta (de ex. ultima din verificare): o noua comutare face laptopul sa-si refaca ecranul
+                Object cur = inv(src, "eventSystemInputSourceGetInputSource");
+                if (cur != null && cur.getClass().getField("id").getInt(cur) == id
+                        && !"INPUTSOURCE_APP".equals(String.valueOf(cur.getClass().getField("category").get(cur)))) {
+                    Log.i(T, "source " + id + " deja");
+                    if (liveId != id) {
+                        // dupa mute(true) sursa ramane raportata, dar imaginea porneste din nou (LOST, apoi NORMAL)
+                        long t0 = android.os.SystemClock.uptimeMillis();
+                        lastSwitch = t0; liveId = id;
+                        checkAfterSwitch(id, t0);
+                    }
+                    return;
+                }
+            } catch (Throwable e) { Log.w(T, "cur src " + e); }
+            long t0 = android.os.SystemClock.uptimeMillis();
+            lastSwitch = t0; liveId = id;
+            try { Log.i(T, "source " + id + " = " + inv(src, "eventSystemInputSourceSetInputSource", id)); } catch (Throwable e) { Log.e(T, "source", e); }
+            checkAfterSwitch(id, t0);
+        });
+    }
 
     void pip(int x, int y, int w, int h) {
         call("pip " + x + "," + y + "," + w + "," + h, win, "eventScreenWindowSetPipValue",
@@ -137,7 +228,7 @@ final class Tv {
     void full() { call("full", win, "eventScreenWindowSetFull", new Class<?>[0]); }
 
     /** Opreste imaginea SI sunetul sursei (antena/HDMI), fara sa schimbe sursa. */
-    void mute(boolean m) { call("mute " + m, win, "eventScreenWindowMute", new Class<?>[]{boolean.class}, m); }
+    void mute(boolean m) { if (m) bg.post(() -> liveId = -1); call("mute " + m, win, "eventScreenWindowMute", new Class<?>[]{boolean.class}, m); }
 
     // ------------------------------------------------------------------ imagine, sunet, ecran
 
