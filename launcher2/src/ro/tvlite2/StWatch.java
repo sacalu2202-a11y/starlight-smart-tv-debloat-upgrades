@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
  *  playerului, pentru placa "Continua". Nu vede nimic din alte aplicatii (packageNames in res/xml/stwatch.xml).
  *  Pentru clip nou cauta o data pe YouTube codul clipului si imaginea lui. */
 public class StWatch extends AccessibilityService {
+    @Override protected void attachBaseContext(android.content.Context c) { super.attachBaseContext(Dev.scaled(c)); }
+
     private String lastTitle = "";
     private long lastSave;
 
@@ -80,7 +82,24 @@ public class StWatch extends AccessibilityService {
     static void move(final int dx, final int dy) {
         final StWatch s = inst;
         if (s == null) return;
-        s.ui.post(() -> s.doMove(dx, dy));
+        // mai multe miscari venite odata = o singura redesenare pe cadru, ca sageata sa nu ramana in urma
+        synchronized (s.moveLock) {
+            s.pdx += dx; s.pdy += dy;
+            if (s.movePending) return;
+            s.movePending = true;
+        }
+        s.ui.post(() -> android.view.Choreographer.getInstance().postFrameCallback(t -> s.flushMove()));
+    }
+
+    private final Object moveLock = new Object();
+    private int pdx, pdy;
+    private boolean movePending;
+
+    private void flushMove() {
+        int x, y;
+        synchronized (moveLock) { x = pdx; y = pdy; pdx = pdy = 0; movePending = false; }
+        doMove(x, y);
+        if (Log.isLoggable(Tv.T, Log.DEBUG)) Log.d(Tv.T, "mouse " + x + "," + y);
     }
 
     private void doMove(int dx, int dy) {
@@ -115,6 +134,7 @@ public class StWatch extends AccessibilityService {
         final StWatch s = inst;
         if (s == null) return;
         s.ui.post(() -> {
+            if (s.movePending) s.flushMove(); // clic exact unde a ajuns degetul
             if (s.cx < 0) { s.doMove(0, 0); return; }
             s.showCursor();
             android.graphics.Path p = new android.graphics.Path();

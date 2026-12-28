@@ -68,6 +68,21 @@ public class Main extends Activity {
     private SharedPreferences prefs;
     private float dp;
 
+    /** Televizor CVTE (cu surse proprii) sau un TV box? */
+    private boolean cvte() {
+        try { return getPackageManager().getApplicationInfo(SVC_PKG, 0).enabled; } catch (Exception e) { return false; }
+    }
+
+    /** Interfata e desenata pentru 1280x720 dp; unele aparate folosesc alta densitate. */
+    @Override protected void attachBaseContext(Context c) {
+        super.attachBaseContext(c);
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        ((android.view.WindowManager) c.getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+        android.content.res.Configuration k = new android.content.res.Configuration();
+        k.densityDpi = Math.max(120, Math.round(Math.max(m.widthPixels, m.heightPixels) * 160f / 1280f));
+        applyOverrideConfiguration(k);
+    }
+
     // ------------------------------------------------------------------ ciclul de viata
 
     @Override
@@ -77,7 +92,7 @@ public class Main extends Activity {
         prefs = getSharedPreferences("p", MODE_PRIVATE);
         setContentView(buildUi());
         showFallbackSources();
-        bindTvService();
+        if (cvte()) bindTvService();
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -158,7 +173,7 @@ public class Main extends Activity {
         // Bara de sus: titlu + ceas
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label("Surse", 26, 0xFFB0BEC5);
+        TextView title = label(cvte() ? "Surse" : "TV Lite", 26, 0xFFB0BEC5);
         title.setGravity(Gravity.START);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout clk = new LinearLayout(this);
@@ -240,7 +255,12 @@ public class Main extends Activity {
     /** Inainte sa raspunda serviciul TV: un buton care deschide ecranul TV (ultima sursa). */
     private void showFallbackSources() {
         sourceRow.removeAllViews();
-        sourceRow.addView(sourceButton("Ecran TV", "ultima sursă", new View.OnClickListener() {
+        final Intent lite2 = getPackageManager().getLaunchIntentForPackage("ro.tvlite2");
+        if (!cvte()) {
+            if (lite2 != null) sourceRow.addView(sourceButton("TV Lite 2", "TV Online, ghid, vreme", new View.OnClickListener() {
+                @Override public void onClick(View v) { start(lite2); }
+            }));
+        } else sourceRow.addView(sourceButton("Ecran TV", "ultima sursă", new View.OnClickListener() {
             @Override public void onClick(View v) { gotoTv(); }
         }));
         sourceRow.addView(sourceButton("Setări", null, settingsClick));

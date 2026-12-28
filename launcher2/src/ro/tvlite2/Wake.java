@@ -19,6 +19,7 @@ final class Wake {
     static void boot(final Context c) {
         if (bootDone) return;
         bootDone = true;
+        if (!Dev.cvte(c)) return; // TV box: sistemul deschide singur launcherul ales
         if (SystemClock.elapsedRealtime() > 5 * 60 * 1000) return; // procesul a repornit mult dupa boot
         if (!c.getSharedPreferences("p", Context.MODE_PRIVATE).getBoolean("bootHome", true)) return;
         Log.i(Tv.T, "pornire: deschid launcherul");

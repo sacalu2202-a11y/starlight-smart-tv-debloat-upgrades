@@ -14,6 +14,8 @@ import java.lang.ref.WeakReference;
 
 /** Fereastra cu codul de asociere a telefonului. Se inchide singura dupa asociere sau dupa 90 s. */
 public class PairActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context c) { super.attachBaseContext(c); Dev.scale(this, c); }
+
     private static WeakReference<PairActivity> cur;
     private final Handler h = new Handler();
     private TextView code, who;

@@ -46,7 +46,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class Remote {
     static final int UDP = 47810, TCP = 47811;
     static final String IME_ID = "ro.tvlite2/.RemoteIme";
-    static final String NAME = "Starlight 24DM6500";
 
     private static Remote inst;
     final Context ctx;
@@ -104,7 +103,9 @@ public class Remote {
                     s.receive(p);
                     String m = new String(p.getData(), 0, p.getLength(), "UTF-8");
                     if (!m.startsWith("TVLITE?")) continue;
-                    byte[] r = ("TVLITE " + TCP + " " + NAME).getBytes("UTF-8");
+                    // telefoanele noi intreaba "TVLITE?2" si primesc si id + functii; cele vechi, doar numele
+                    byte[] r = (m.startsWith("TVLITE?2") ? "TVLITE2 " + TCP + " " + Dev.describe(ctx)
+                            : "TVLITE " + TCP + " " + Dev.name(ctx)).getBytes("UTF-8");
                     s.send(new DatagramPacket(r, r.length, p.getAddress(), p.getPort()));
                 }
             } catch (Throwable t) {
@@ -237,12 +238,14 @@ public class Remote {
                         while (l.size() > 8) l.remove(0);
                         prefs.edit().putString("rTokens", android.text.TextUtils.join(",", l)).apply();
                         PairActivity.closeAll();
+                        QrActivity.closeAll();
                         send(new JSONObject().put("t", "token").put("token", tok));
                         welcome();
                     } else send(new JSONObject().put("t", "badcode"));
                 }
                 return;
             }
+            if (!Dev.cvte(ctx) && java.util.Arrays.asList("src", "pic", "snd", "bright", "bklt", "bl").contains(t)) return;
             switch (t) {
                 case "key": key(m.optString("k")); break;
                 case "vol": vol(m.optInt("d")); break;
@@ -278,7 +281,7 @@ public class Remote {
             clientsChanged();
             Log.i(Tv.T, "remote: conectat " + name);
             ui.post(() -> { imeOn(); RemoteIme.phoneChanged(); });
-            send(new JSONObject().put("t", "ok").put("name", NAME).put("ime", imeReady()));
+            send(Dev.describe(ctx).put("t", "ok").put("ime", imeReady()));
             send(state());
             String ed = RemoteIme.editorText();
             if (ed != null) send(new JSONObject().put("t", "editor").put("text", ed));

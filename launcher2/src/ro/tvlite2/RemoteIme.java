@@ -17,6 +17,8 @@ import org.json.JSONObject;
  *  - Cu telefonul conectat e invizibila: trimite in aplicatia de pe ecran tastele si textul scris pe telefon.
  *  - Fara telefon (si cu optiunea "Tastatură: TV Lite" pornita) arata pe ecran tastatura Kb, folosita din telecomanda. */
 public class RemoteIme extends InputMethodService {
+    @Override protected void attachBaseContext(android.content.Context c) { super.attachBaseContext(Dev.scaled(c)); }
+
     private static volatile RemoteIme inst;
     private static volatile boolean editing;
 

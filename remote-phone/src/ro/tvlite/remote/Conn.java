@@ -43,40 +43,90 @@ class Conn {
     private volatile boolean closing;
     private ExecutorService tx;
     final String host;
+    private final JSONObject expect;
 
-    Conn(String host, Listener l) { this.host = host; this.l = l; }
+    /** expect = televizorul salvat pe care il cautam la adresa asta (null = oricare). */
+    Conn(String host, JSONObject expect, Listener l) { this.host = host; this.expect = expect; this.l = l; }
+
+    static final String MOVED = "La adresa asta e alt televizor";
+
+    /** Acelasi televizor? Dupa id; versiunile vechi de TV Lite 2 nu au id, deci dupa nume. */
+    static boolean same(JSONObject saved, JSONObject seen) {
+        String a = saved.optString("id"), b = seen.optString("id");
+        if (!a.isEmpty()) return a.equals(b);
+        return saved.optString("name").equals(seen.optString("name"));
+    }
+
+    private static JSONObject parse(DatagramPacket p) {
+        try {
+            String r = new String(p.getData(), 0, p.getLength(), "UTF-8");
+            String[] a = r.split(" ", 3);
+            JSONObject o;
+            if (r.startsWith("TVLITE2 ") && a.length > 2) o = new JSONObject(a[2]);
+            else if (r.startsWith("TVLITE ")) o = new JSONObject().put("name", a.length > 2 ? a[2] : "Televizor");
+            else return null;
+            return o.put("host", p.getAddress().getHostAddress());
+        } catch (Exception e) { return null; }
+    }
+
+    /** Cine e la adresa asta? null daca nu raspunde. */
+    private static JSONObject probe(String host) {
+        try (DatagramSocket s = new DatagramSocket()) {
+            s.setSoTimeout(700);
+            byte[] q = ASK.getBytes("UTF-8");
+            InetAddress a = InetAddress.getByName(host);
+            for (int i = 0; i < 2; i++) {
+                s.send(new DatagramPacket(q, q.length, a, UDP));
+                DatagramPacket p = new DatagramPacket(new byte[1400], 1400);
+                try { s.receive(p); return parse(p); } catch (java.net.SocketTimeoutException ignored) { }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** Versiunile vechi raspund si ele la intrebarea asta, doar cu numele. */
+    private static final String ASK = "TVLITE?2";
 
     void open() {
         tx = Executors.newSingleThreadExecutor();
         new Thread(() -> {
             try {
+                if (expect != null) {
+                    // routerul poate da adresa altui televizor: nu trimitem codul salvat la cel gresit
+                    JSONObject who = probe(host);
+                    if (who != null && !same(expect, who)) { closed(MOVED); return; }
+                }
+                if (closing) return;
                 Socket s = new Socket();
                 s.connect(new InetSocketAddress(host, TCP), 3000);
                 s.setTcpNoDelay(true);
                 s.setKeepAlive(true);
                 sock = s;
-                ui.post(l::onConnected);
+                if (closing) { s.close(); return; }
+                ui.post(() -> { if (!closing) l.onConnected(); });
                 BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"), 65536);
                 String line;
                 while ((line = in.readLine()) != null) {
                     final JSONObject m;
                     try { m = new JSONObject(line); } catch (Exception e) { continue; }
-                    ui.post(() -> l.onMessage(m));
+                    ui.post(() -> { if (!closing) l.onMessage(m); });
                 }
-                if (!closing) ui.post(() -> l.onClosed("Televizorul a închis legătura"));
+                closed("Televizorul a închis legătura");
             } catch (Exception e) {
                 Log.w(T, "conn: " + e);
-                if (!closing) ui.post(() -> l.onClosed("Nu mă pot conecta la televizor"));
+                closed("Nu mă pot conecta la televizor");
             }
         }, "conn").start();
-        ui.postDelayed(ping, 20000);
+        ui.postDelayed(ping, 15000);
     }
+
+    private void closed(String why) { ui.post(() -> { if (!closing) l.onClosed(why); }); }
 
     private final Runnable ping = new Runnable() {
         @Override public void run() {
             if (closing) return;
             send("ping");
-            ui.postDelayed(this, 20000);
+            ui.postDelayed(this, 15000);
         }
     };
 
@@ -114,44 +164,46 @@ class Conn {
 
     // ------------------------------------------------------------------ cautarea televizorului
 
-    interface Found { void onFound(Map<String, String> tvs); }
+    interface Found { void onFound(List<JSONObject> tvs); }
 
-    /** Intreaba in retea (broadcast) cine e TV Lite; daca nu raspunde nimeni, incearca toate adresele din retea. */
-    static void discover(final Found cb) {
+    /** Intreaba in retea (broadcast) cine e TV Lite; daca nu raspunde nimeni, incearca (deep) toate adresele din retea. */
+    static void discover(final boolean deep, final Found cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            final Map<String, String> found = Collections.synchronizedMap(new LinkedHashMap<>());
+            final Map<String, JSONObject> found = Collections.synchronizedMap(new LinkedHashMap<>());
             try (DatagramSocket s = new DatagramSocket()) {
                 s.setBroadcast(true);
                 s.setSoTimeout(400);
-                byte[] q = "TVLITE?".getBytes("UTF-8");
+                byte[] q = ASK.getBytes("UTF-8");
                 List<InetAddress> targets = new ArrayList<>();
                 targets.add(InetAddress.getByName("255.255.255.255"));
                 for (InterfaceAddress ia : localAddrs()) if (ia.getBroadcast() != null) targets.add(ia.getBroadcast());
-                long end = System.currentTimeMillis() + 1600;
+                // unele TV box-uri nu primesc broadcast pe Wi-Fi: intrebam si fiecare adresa in parte
+                List<InetAddress> each = neighbours();
+                long t0 = System.currentTimeMillis(), end = t0 + 4000;
                 int round = 0;
                 while (System.currentTimeMillis() < end) {
-                    if (round++ < 3) for (InetAddress t : targets) {
-                        try { s.send(new DatagramPacket(q, q.length, t, UDP)); } catch (Exception ignored) { }
+                    if (System.currentTimeMillis() - t0 >= round * 1000L && round < 3) {
+                        round++;
+                        for (InetAddress t : targets) try { s.send(new DatagramPacket(q, q.length, t, UDP)); } catch (Exception ignored) { }
+                        for (InetAddress t : each) try { s.send(new DatagramPacket(q, q.length, t, UDP)); } catch (Exception ignored) { }
                     }
                     try {
-                        byte[] b = new byte[256];
+                        byte[] b = new byte[1400];
                         DatagramPacket p = new DatagramPacket(b, b.length);
                         s.receive(p);
-                        String r = new String(p.getData(), 0, p.getLength(), "UTF-8");
-                        if (r.startsWith("TVLITE ")) {
-                            String[] parts = r.split(" ", 3);
-                            found.put(p.getAddress().getHostAddress(), parts.length > 2 ? parts[2] : "Televizor");
-                        }
+                        JSONObject o = parse(p);
+                        if (o != null) found.put(o.optString("host"), o);
                     } catch (java.net.SocketTimeoutException ignored) { }
                 }
             } catch (Exception e) { Log.w(T, "udp: " + e); }
-            if (found.isEmpty()) scan(found);
-            h.post(() -> cb.onFound(found));
+            if (deep && found.isEmpty()) scan(found);
+            final List<JSONObject> l = new ArrayList<>(found.values());
+            h.post(() -> cb.onFound(l));
         }, "discover").start();
     }
 
-    private static void scan(final Map<String, String> found) {
+    private static void scan(final Map<String, JSONObject> found) {
         ExecutorService pool = Executors.newFixedThreadPool(48);
         for (InterfaceAddress ia : localAddrs()) {
             if (ia.getNetworkPrefixLength() < 22) continue;
@@ -166,7 +218,8 @@ class Conn {
                     String host = ((ip >>> 24) & 255) + "." + ((ip >>> 16) & 255) + "." + ((ip >>> 8) & 255) + "." + (ip & 255);
                     try (Socket s = new Socket()) {
                         s.connect(new InetSocketAddress(host, TCP), 350);
-                        found.put(host, "Televizor cu TV Lite");
+                        JSONObject o = probe(host);
+                        found.put(host, o != null ? o : new JSONObject().put("host", host).put("name", "Televizor cu TV Lite"));
                     } catch (Exception ignored) { }
                 });
             }
@@ -175,11 +228,25 @@ class Conn {
         try { pool.awaitTermination(8, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
     }
 
+    /** Toate adresele din reteaua Wi-Fi de acasa (cel mult 254). */
+    private static List<InetAddress> neighbours() {
+        List<InetAddress> l = new ArrayList<>();
+        for (InterfaceAddress ia : localAddrs()) {
+            byte[] a = ia.getAddress().getAddress();
+            if ((a[0] & 255) == 10 && ia.getBroadcast() == null) continue; // date mobile
+            if (ia.getNetworkPrefixLength() < 24) continue;
+            int bits = 32 - ia.getNetworkPrefixLength(), base = (a[3] & 255) & (-1 << bits);
+            for (int i = 1; i < (1 << bits) - 1; i++)
+                try { l.add(InetAddress.getByAddress(new byte[]{a[0], a[1], a[2], (byte) (base | i)})); } catch (Exception ignored) { }
+        }
+        return l;
+    }
+
     static List<InterfaceAddress> localAddrs() {
         List<InterfaceAddress> l = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
+                if (!ni.isUp() || ni.isLoopback() || ni.getName().startsWith("rmnet")) continue; // nu si datele mobile
                 for (InterfaceAddress ia : ni.getInterfaceAddresses())
                     if (ia.getAddress() instanceof Inet4Address && ia.getAddress().isSiteLocalAddress()) l.add(ia);
             }

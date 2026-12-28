@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="ro.tvlite2" android:versionCode="1" android:versionName="2.0">
+    package="ro.tvlite2" android:versionCode="3" android:versionName="2.2">
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="25"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -50,5 +50,7 @@
         <activity android:name=".PairActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" android:noHistory="false" android:taskAffinity="ro.tvlite2.pair"
             android:launchMode="singleTask"/>
+        <activity android:name=".QrActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:taskAffinity="ro.tvlite2.qr" android:launchMode="singleTask"/>
     </application>
 </manifest>

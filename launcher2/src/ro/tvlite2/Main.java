@@ -130,6 +130,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
     // ================================================================== ciclul de viata
 
+    @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); Dev.scale(this, c); }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setFormat(PixelFormat.TRANSLUCENT);
@@ -411,7 +413,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         phSub.setSingleLine(true); phSub.setEllipsize(TextUtils.TruncateAt.END); phSub.setMaxWidth(px(220));
         pht.addView(phTop, lp(-2, -2, 0)); LinearLayout.LayoutParams psp = lp(-2, -2, 0); psp.topMargin = px(4); pht.addView(phSub, psp);
         LinearLayout.LayoutParams ptp = lp(-2, -2, 0); ptp.leftMargin = px(10); phoneBox.addView(pht, ptp);
-        LinearLayout.LayoutParams pbp = lp(-2, -2, 0); pbp.rightMargin = px(30); pbp.bottomMargin = px(6);
+        LinearLayout.LayoutParams pbp = lp(-2, -2, 0); pbp.rightMargin = px(20); pbp.bottomMargin = px(2);
+        phoneBox.setPadding(px(10), px(4), px(10), px(4));
+        phoneBox.setFocusable(true); phoneBox.setClickable(true);
+        phoneBox.setBackground(focusBg(0, 10));
+        phoneBox.setOnClickListener(v -> openQr());
+        hintOn(phoneBox, "Telecomanda pe telefon: arată un cod QR pentru instalarea aplicației.");
         top.addView(phoneBox, pbp);
         Remote.onClients = this::showPhones;
         showPhones();
@@ -458,7 +465,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
         // --- surse
         LinearLayout.LayoutParams sl2 = lp(-2, -2, 0); sl2.topMargin = px(10); sl2.bottomMargin = px(6);
-        home.addView(sectionLabel("Surse"), sl2);
+        home.addView(sectionLabel(Dev.cvte(this) ? "Surse" : "TV și setări"), sl2);
         srcRow = new LinearLayout(this);
         home.addView(srcRow, lp(-1, px(62), 0));
 
@@ -483,7 +490,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         foot.addView(sav);
         home.addView(foot, lp(-1, px(36), 0));
         hintOn(ram, "Închide aplicațiile rămase deschise în fundal și arată memoria eliberată.");
-        hintOn(sav, "Imagine, sunet, ecran stins, internet, screensaver și ce apare pe ecranul principal. (Și tasta Meniu.)");
+        hintOn(sav, (Dev.cvte(this) ? "Imagine, sunet, ecran stins, internet" : "Internet") + ", screensaver și ce apare pe ecranul principal. (Și tasta Meniu.)");
         updateSaverText();
 
         root.addView(tvLayer = buildTvLayer(), new FrameLayout.LayoutParams(-1, -1));
@@ -509,7 +516,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         liveTile = new FrameLayout(this);
         liveTile.setFocusable(true); liveTile.setClickable(true);
         liveTile.setForeground(focusBg(0, 14));
-        liveEmpty = text("Nimic de continuat încă.\nPornește TV Online sau o sursă de jos.", 15, SOFT);
+        liveEmpty = text(Dev.cvte(this) ? "Nimic de continuat încă.\nPornește TV Online sau o sursă de jos." : "Nimic de continuat încă.\nPornește TV Online de jos.", 15, SOFT);
         liveEmpty.setGravity(Gravity.CENTER); liveEmpty.setLineSpacing(px(4), 1);
         liveTile.addView(liveEmpty, new FrameLayout.LayoutParams(-1, -1));
         liveStrip = new LinearLayout(this);
@@ -523,7 +530,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         liveStrip.addView(liveTitle, tp);
         liveTile.addView(liveStrip, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         liveTile.setOnClickListener(v -> openLive());
-        hintOn(liveTile, "Continuă pe tot ecranul. Merge pentru canalele TV Online și pentru antenă, HDMI sau AV.");
+        hintOn(liveTile, Dev.cvte(this) ? "Continuă pe tot ecranul. Merge pentru canalele TV Online și pentru antenă, HDMI sau AV." : "Continuă pe tot ecranul ultimul canal TV Online.");
         return liveTile;
     }
 
@@ -623,7 +630,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         addSrc(sourceButton("TV Online", n + " canale" + (last != null ? " · " + last.name : ""), true,
                 v -> enterTv(validCh(prefs.getInt("lastCh", 0))),
                 "TV Online: ultimul canal pe tot ecranul. OK = lista de canale, sus/jos = alt canal, cifre = canal direct."), 1.6f);
-        if (list == null || list.isEmpty()) {
+        if (!Dev.cvte(this)) {
+            srcSub.clear(); // TV box: nu are surse proprii
+        } else if (list == null || list.isEmpty()) {
             addSrc(sourceButton("Ecran TV", "ultima sursă", false, v -> gotoTv(), "Deschide ecranul TV al televizorului."), 1);
         } else {
             srcSub.clear();
@@ -636,8 +645,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
                 addSrc(b, 1);
             }
         }
-        addSrc(sourceButton("Setări", "televizor", false, v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS)),
-                "Setările televizorului."), 1);
+        addSrc(sourceButton("Setări", Dev.cvte(this) ? "televizor" : "TV box", false, v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS)),
+                Dev.cvte(this) ? "Setările televizorului." : "Setările boxului."), 1);
     }
 
     // ================================================================== semnal HDMI
@@ -1077,6 +1086,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
     /** Sursa TV/HDMI/AV pe tot ecranul, in aplicatia TV a televizorului. */
     private void selectInput(final int id, String name) {
+        if (!Dev.cvte(this)) return; // TV box: nu are surse proprii
         prefs.edit().putString("lastType", "input").putInt("lastInput", id).putString("lastInputName", name).apply();
         releasePlayer();
         leavingToTv = true;
@@ -1086,6 +1096,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     }
 
     private void gotoTv() {
+        if (!Dev.cvte(this)) { leavingToTv = false; return; }
         leavingToTv = true;
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.addCategory("android.intent.category.TV_HOME");
@@ -1506,6 +1517,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
     private void buildQuick(final Tv.Quick q) {
         quickList.removeAllViews();
+        final boolean cvte = Dev.cvte(this);
+        if (cvte) {
         qSection("IMAGINE ȘI SUNET");
         qRow(modeRow("Mod imagine", q.picModes, new String[]{q.picMode}, true));
         qRow(modeRow("Mod sunet", q.sndModes, new String[]{q.sndMode}, false));
@@ -1520,12 +1533,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             boolean arrows() { return false; }
             void ok() { screenOffNow(); }
         });
+        }
         qSection("ECRAN PRINCIPAL");
-        qRow(toggleRow("Continuă live: antenă / HDMI", "liveInput", "pornit", "oprit"));
+        if (cvte) qRow(toggleRow("Continuă live: antenă / HDMI", "liveInput", "pornit", "oprit"));
         qRow(toggleRow("Continuă live: TV Online", "liveIptv", "pornit", "oprit"));
-        qRow(toggleRow("Semnal HDMI: etichetă + întrebare", "sigAsk", "pornit", "oprit"));
-        qSection("LA PORNIREA TELEVIZORULUI");
-        qRow(toggleRow("Pornire de la zero (priză)", "bootHome", "launcher", "ultima sursă"));
+        if (cvte) qRow(toggleRow("Semnal HDMI: etichetă + întrebare", "sigAsk", "pornit", "oprit"));
+        if (cvte) qSection("LA PORNIREA TELEVIZORULUI");
+        if (cvte) qRow(toggleRow("Pornire de la zero (priză)", "bootHome", "launcher", "ultima sursă"));
         qRow(toggleRow("Trezire din sleep (telecomandă)", "wakeHome", "launcher", "unde era", false));
         qRow(toggleRow("Rândul „Canale favorite”", "showChFav", "arată", "ascunde"));
         qRow(toggleRow("Internet: semnal și viteză", "showNet", "arată", "ascunde"));
@@ -1565,6 +1579,16 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             }
         });
         qSection("ALTELE");
+        qRow(new QRow("Numele televizorului") {
+            String value() { return Dev.name(Main.this); }
+            boolean arrows() { return false; }
+            void ok() { pickName(); }
+        });
+        qRow(new QRow("Aplicația de telefon: cod QR") {
+            String value() { return "OK"; }
+            boolean arrows() { return false; }
+            void ok() { closeQuick(); openQr(); }
+        });
         qRow(new QRow("Tastatură pe ecran") {
             String value() { return RemoteIme.own(Main.this) ? "TV Lite" : "Google"; }
             void change(int d) {
@@ -1578,6 +1602,24 @@ public class Main extends Activity implements SurfaceHolder.Callback {
             boolean arrows() { return false; }
             void ok() { closeQuick(); if (mode == TV) exitTv(); openWeather(); }
         });
+    }
+
+    /** Numele sub care apare televizorul in aplicatia de telefon (gol = cel implicit). */
+    private void pickName() {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setSingleLine(true);
+        in.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(30)});
+        in.setText(Dev.name(this));
+        in.selectAll();
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Numele televizorului (apare pe telefon)")
+                .setView(in)
+                .setPositiveButton("Salvează", (d, w) -> {
+                    prefs.edit().putString("devName", in.getText().toString().trim()).apply();
+                    if (quickList != null) for (int i = 0; i < quickList.getChildCount(); i++) showRow(quickList.getChildAt(i));
+                })
+                .setNegativeButton("Renunță", null)
+                .show();
     }
 
     /** Alege orasul pentru vreme: scrii numele, apoi alegi din lista gasita. */
@@ -1619,6 +1661,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
                     refreshWeather();
                 }).show();
     }
+
+    private void openQr() { start(new Intent(this, QrActivity.class)); }
 
     /** Iconita din antet: niciun telefon / numele telefonului / cate telefoane. */
     private void showPhones() {

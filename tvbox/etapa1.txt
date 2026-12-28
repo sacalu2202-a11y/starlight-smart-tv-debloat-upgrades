@@ -1,0 +1,5 @@
+com.oranth.deviceinforeport
+com.oranth.upgradeapplication
+com.oranth.appstore
+com.droidlogic.otaupgrade
+com.softwinner.update

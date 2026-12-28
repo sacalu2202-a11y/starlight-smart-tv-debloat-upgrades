@@ -41,7 +41,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Calendar;
-import java.util.Map;
 
 public class Main extends Activity implements Conn.Listener {
     static final int BG = 0xFF10141A, CARD = 0xFF1C232B, CARD2 = 0xFF232B35, SHEET = 0xFF161B22, DEEP = 0xFF0F1318,
@@ -71,6 +70,7 @@ public class Main extends Activity implements Conn.Listener {
     private View nowFill;
     private JSONArray sources = new JSONArray();
     private String curSrc = "", lastCh = "";
+    private TextView srcTitle;
     private TextView snack;
 
     // control
@@ -104,11 +104,12 @@ public class Main extends Activity implements Conn.Listener {
     static void cmd(String t, Object... kv) { Main m = live; if (m != null) m.ui.post(() -> { m.send(t, kv); m.idleKick(); }); }
     static boolean connected() { Main m = live; return m != null && m.conn != null && m.authed; }
     static String volText() { Main m = live; return m == null || !m.authed ? "" : m.muted ? "mut" : String.valueOf(m.vol); }
-    static String tvName() { Main m = live; return m == null ? "Televizor" : shortName(m.prefs.getString("tvName", "")) + " · TV Lite Remote"; }
+    static String tvName() { Main m = live; return m == null ? "Televizor" : shortName(m.cur.optString("name")) + " · TV Lite Remote"; }
     static void closeFromBackground() { Main m = live; if (m != null) m.ui.post(m::closeLink); }
 
     private void closeLink() {
         ui.removeCallbacks(closeIdle);
+        ui.removeCallbacks(retry);
         if (conn != null) { conn.close(); conn = null; }
         authed = false;
         setStatus(false, "deconectat");
@@ -149,13 +150,157 @@ public class Main extends Activity implements Conn.Listener {
         setContentView(root);
         live = this;
         // pornire instanta: ce stim de data trecuta, pana se conecteaza
-        if (!prefs.getString("token", "").isEmpty() && !prefs.getString("host", "").isEmpty() && loadCache()) {
+        loadTvs();
+        if (!tvs.isEmpty()) {
+            loadCache();
             show(homeScreen);
             setStatus(false, "Se conectează…");
         } else show(connectScreen);
     }
 
-    private java.io.File cacheFile(String n) { return new java.io.File(getCacheDir(), n); }
+    // ================================================================== televizoarele salvate
+    // Fiecare: k (cheie locala), id, host, token, name, model, caps (ce functii are).
+
+    private final java.util.List<JSONObject> tvs = new java.util.ArrayList<>();
+    private JSONObject cur = new JSONObject(); // cel ales; cat timp adaugam unul nou nu e inca in lista
+    private boolean adding;
+    private String newToken;
+
+    private static JSONObject fresh(String host) {
+        JSONObject o = new JSONObject();
+        try { o.put("k", Long.toHexString(new java.security.SecureRandom().nextLong())).put("host", host); } catch (Exception ignored) { }
+        return o;
+    }
+
+    private void loadTvs() {
+        try {
+            JSONArray a = new JSONArray(prefs.getString("tvs", "[]"));
+            for (int i = 0; i < a.length(); i++) tvs.add(a.getJSONObject(i));
+            if (!prefs.contains("tvs") && !prefs.getString("token", "").isEmpty() && !prefs.getString("host", "").isEmpty()) {
+                // versiunea veche stia un singur televizor: il pastram, fara cod nou
+                JSONObject o = fresh(prefs.getString("host", "")).put("token", prefs.getString("token", "")).put("name", prefs.getString("tvName", ""));
+                tvs.add(o);
+                for (String n : new String[]{"apps.json", "state.json", "quick.json"})
+                    new java.io.File(getCacheDir(), n).renameTo(new java.io.File(getCacheDir(), o.optString("k") + "-" + n));
+                cur = o;
+                saveTvs();
+                prefs.edit().remove("token").remove("host").remove("tvName").apply();
+            }
+        } catch (Exception e) { android.util.Log.w(Conn.T, "tvs: " + e); }
+        if (!tvs.isEmpty()) cur = savedTv();
+    }
+
+    private void saveTvs() {
+        prefs.edit().putString("tvs", new JSONArray(tvs).toString()).putString("cur", cur.optString("k")).apply();
+    }
+
+    private JSONObject savedTv() {
+        String k = prefs.getString("cur", "");
+        for (JSONObject o : tvs) if (o.optString("k").equals(k)) return o;
+        return tvs.get(0);
+    }
+
+    /** Are televizorul functia asta? Versiunile vechi de TV Lite 2 nu trimit lista, dar sunt toate pe Starlight. */
+    private boolean has(String cap) {
+        JSONArray a = cur.optJSONArray("caps");
+        if (a == null) return true;
+        for (int i = 0; i < a.length(); i++) if (cap.equals(a.optString(i))) return true;
+        return false;
+    }
+
+    /** Uita tot ce arata ecranul despre televizorul dinainte. */
+    private void resetUi() {
+        sources = new JSONArray(); curSrc = ""; lastCh = "";
+        appsBox.removeAllViews();
+        nowBox.setVisibility(View.GONE); nowImg.setImageBitmap(null);
+        quickBox.setVisibility(View.GONE);
+        codeBox.setVisibility(View.GONE);
+        allLayer.setVisibility(View.GONE); closeSheet();
+        backlightOn = true; brightTouch = false; failCount = 0;
+        buildSources();
+    }
+
+    private void select(JSONObject o) {
+        adding = false;
+        cur = o;
+        saveTvs();
+        resetUi();
+        loadCache();
+        show(homeScreen);
+        connect();
+    }
+
+    private void addTv() {
+        ui.removeCallbacks(retry);
+        if (conn != null) { conn.close(); conn = null; }
+        authed = false; pairing = false; adding = true;
+        codeBox.setVisibility(View.GONE);
+        show(connectScreen);
+        search();
+    }
+
+    /** Un televizor ales din lista gasita sau scris de mana. */
+    private void pick(JSONObject f) {
+        for (JSONObject o : tvs)
+            if (f.optString("name").isEmpty() ? o.optString("host").equals(f.optString("host")) : Conn.same(o, f)) {
+                try { o.put("host", f.optString("host")); } catch (Exception ignored) { }
+                select(o);
+                return;
+            }
+        cur = fresh(f.optString("host"));
+        connect();
+    }
+
+    private void tvMenu() {
+        final int n = tvs.size();
+        String[] items = new String[n + 1];
+        for (int i = 0; i < n; i++) {
+            JSONObject o = tvs.get(i);
+            items[i] = (o == cur ? "●  " : "○  ") + o.optString("name", "Televizor") + (o != cur ? "" : authed ? "  (conectat)" : "  (reîncearcă)");
+        }
+        items[n] = "+  Adaugă televizor";
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Televizoare")
+                .setItems(items, (d, w) -> {
+                    if (w == n) addTv();
+                    else if (tvs.get(w) != cur) select(tvs.get(w));
+                    else if (!authed) connect();
+                }).show();
+    }
+
+    private void forgetMenu() {
+        final JSONObject o = cur;
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Uiți televizorul " + shortName(o.optString("name")) + "?")
+                .setMessage("Data viitoare va cere din nou codul de pe ecran.")
+                .setPositiveButton("Uită", (d, w) -> {
+                    tvs.remove(o);
+                    for (String n : new String[]{"apps.json", "state.json", "quick.json"}) new java.io.File(getCacheDir(), o.optString("k") + "-" + n).delete();
+                    if (tvs.isEmpty()) { cur = new JSONObject(); saveTvs(); resetUi(); addTv(); adding = false; }
+                    else select(tvs.get(0));
+                })
+                .setNegativeButton("Renunță", null).show();
+    }
+
+    /** Televizorul nu raspunde la adresa stiuta: poate i-a dat routerul alta. */
+    private void relocate() {
+        final JSONObject o = cur;
+        Conn.discover(false, l -> {
+            if (!started || authed || o != cur || homeScreen.getVisibility() != View.VISIBLE) return;
+            for (JSONObject f : l) if (Conn.same(o, f)) {
+                try { o.put("host", f.optString("host")); } catch (Exception ignored) { }
+                saveTvs();
+                connect();
+                return;
+            }
+            ui.removeCallbacks(retry);
+            ui.postDelayed(retry, failCount >= 4 ? 6000 : 2000);
+        });
+    }
+
+    private final Runnable retry = () -> { if (started && !authed && homeScreen.getVisibility() == View.VISIBLE) connect(); };
+
+    private java.io.File cacheFile(String n) { return new java.io.File(getCacheDir(), cur.optString("k") + "-" + n); }
 
     private void saveCache(String n, JSONObject m) {
         try (java.io.FileOutputStream o = new java.io.FileOutputStream(cacheFile(n))) { o.write(m.toString().getBytes("UTF-8")); }
@@ -197,12 +342,11 @@ public class Main extends Activity implements Conn.Listener {
             // legatura a ramas deschisa cat am fost in fundal
             send("fg");
             send("quick");
-            setStatus(true, shortName(prefs.getString("tvName", "")) + " · conectat");
+            setStatus(true, shortName(cur.optString("name")) + " · conectat");
             return;
         }
-        String host = prefs.getString("host", "");
-        if (!host.isEmpty() && !prefs.getString("token", "").isEmpty()) connectTo(host);
-        else { show(connectScreen); search(); }
+        if (!adding && !tvs.isEmpty()) { cur = savedTv(); show(homeScreen); connect(); }
+        else { pairing = false; codeBox.setVisibility(View.GONE); show(connectScreen); search(); }
     }
 
     @Override protected void onStop() {
@@ -226,6 +370,7 @@ public class Main extends Activity implements Conn.Listener {
     @Override public void onBackPressed() {
         if (allLayer.getVisibility() == View.VISIBLE) { allLayer.setVisibility(View.GONE); return; }
         if (sheetLayer.getVisibility() == View.VISIBLE) { closeSheet(); return; }
+        if (connectScreen.getVisibility() == View.VISIBLE && !tvs.isEmpty()) { select(savedTv()); return; }
         super.onBackPressed();
     }
 
@@ -247,10 +392,13 @@ public class Main extends Activity implements Conn.Listener {
 
     // ================================================================== legatura
 
-    private void connectTo(String host) {
+    /** Se conecteaza la televizorul ales (cur). */
+    private void connect() {
+        ui.removeCallbacks(retry);
         if (conn != null) conn.close();
-        authed = false;
-        conn = new Conn(host, this);
+        authed = false; pairing = false; newToken = null;
+        String host = cur.optString("host");
+        conn = new Conn(host, tvs.contains(cur) ? cur : null, this);
         conn.open();
         setStatus(false, "Se conectează…");
         connectStatus.setText("Se conectează la " + host + "…");
@@ -265,7 +413,7 @@ public class Main extends Activity implements Conn.Listener {
 
     @Override public void onConnected() {
         if (conn == null) return;
-        conn.send("hello", "token", prefs.getString("token", ""), "name", deviceName());
+        conn.send("hello", "token", cur.optString("token"), "name", deviceName());
     }
 
     @Override public void onMessage(JSONObject m) {
@@ -287,11 +435,11 @@ public class Main extends Activity implements Conn.Listener {
                 connectStatus.setText("Cod greșit. Încearcă din nou.");
                 break;
             case "token":
-                prefs.edit().putString("token", m.optString("token")).putString("host", conn.host).apply();
+                newToken = m.optString("token");
                 break;
             case "ok":
                 authed = true; pairing = false;
-                prefs.edit().putString("host", conn.host).putString("tvName", m.optString("name")).apply();
+                welcome(m);
                 codeBox.setVisibility(View.GONE);
                 hideKeyboard(codeField);
                 failCount = 0;
@@ -321,16 +469,39 @@ public class Main extends Activity implements Conn.Listener {
         }
     }
 
+    /** Conectat: pastram televizorul in lista, cu functiile lui. */
+    private void welcome(JSONObject m) {
+        String id = m.optString("id");
+        JSONObject e = null;
+        if (!id.isEmpty()) for (JSONObject o : tvs) if (id.equals(o.optString("id"))) e = o;
+        if (e == null) e = !cur.optString("id").isEmpty() && !cur.optString("id").equals(id) ? fresh(conn.host) : cur;
+        try {
+            if (newToken != null) e.put("token", newToken);
+            else if (e != cur) e.put("token", cur.optString("token"));
+            e.put("host", conn.host).put("name", m.optString("name")).put("id", id).put("model", m.optString("model"));
+            e.remove("caps");
+            if (m.optJSONArray("caps") != null) e.put("caps", m.optJSONArray("caps"));
+        } catch (Exception ignored) { }
+        newToken = null; adding = false;
+        if (!tvs.contains(e)) tvs.add(e);
+        cur = e;
+        saveTvs();
+        resetUi();
+        loadCache();
+    }
+
     @Override public void onClosed(String why) {
         authed = false;
         if (!started) { RemoteService.stop(this); conn = null; return; }
         if (homeScreen.getVisibility() == View.VISIBLE) {
-            if (++failCount >= 4 && prefs.getString("token", "").isEmpty()) { show(connectScreen); search(); return; }
-            setStatus(false, failCount >= 4 ? "televizorul nu răspunde · reîncerc…" : "deconectat · reîncerc…");
-            ui.postDelayed(() -> { if (started && !authed) connectTo(prefs.getString("host", "")); }, failCount >= 4 ? 6000 : 3000);
+            failCount++;
+            String n = shortName(cur.optString("name"));
+            setStatus(false, failCount >= 4 ? n + " nu răspunde" : n + " · reîncerc…");
+            if (Conn.MOVED.equals(why) || failCount % 4 == 1) relocate();
+            else { ui.removeCallbacks(retry); ui.postDelayed(retry, failCount >= 4 ? 6000 : 3000); }
         } else {
             connectStatus.setText(why + ". Caut din nou…");
-            if (!pairing) search();
+            if (!pairing) ui.postDelayed(() -> { if (started && !authed && !pairing && connectScreen.getVisibility() == View.VISIBLE) search(); }, 1500);
         }
     }
 
@@ -392,14 +563,13 @@ public class Main extends Activity implements Conn.Listener {
         ipField = new EditText(this);
         ipField.setInputType(InputType.TYPE_CLASS_PHONE);
         ipField.setHint("192.168.0.213");
-        ipField.setText(prefs.getString("host", ""));
         ipField.setTextColor(TEXT); ipField.setHintTextColor(DIM); ipField.setTextSize(17);
         ipField.setBackground(stroke(DEEP, LINE, 14));
         ipField.setPadding(px(14), 0, px(14), 0);
         ipRow.addView(ipField, lp(0, px(52), 1));
         ipRow.addView(pill("Conectează", ACCENT, ON_ACCENT, v -> {
             String ip = ipField.getText().toString().trim();
-            if (!ip.isEmpty()) { hideKeyboard(ipField); connectTo(ip); }
+            if (!ip.isEmpty()) { hideKeyboard(ipField); try { pick(new JSONObject().put("host", ip)); } catch (Exception ignored) { } }
         }), lp(-2, px(52), 0));
         manual.addView(ipRow);
         c.addView(manual);
@@ -409,17 +579,17 @@ public class Main extends Activity implements Conn.Listener {
     private void search() {
         connectStatus.setText("Caut televizorul în rețea…");
         foundList.removeAllViews();
-        Conn.discover(this::onFound);
+        Conn.discover(true, this::onFound);
     }
 
-    private void onFound(Map<String, String> tvs) {
-        if (!started || authed) return;
+    private void onFound(java.util.List<JSONObject> found) {
+        if (!started || authed || pairing || connectScreen.getVisibility() != View.VISIBLE) return;
         foundList.removeAllViews();
-        if (tvs.isEmpty()) {
+        if (found.isEmpty()) {
             connectStatus.setText("N-am găsit niciun televizor. Verifică să fie pornit și pe același Wi-Fi, apoi apasă pe săgeata rotundă.");
             return;
         }
-        for (final Map.Entry<String, String> e : tvs.entrySet()) {
+        for (final JSONObject f : found) {
             LinearLayout r = row(px(14));
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(px(14), px(14), px(14), px(14));
@@ -430,14 +600,17 @@ public class Main extends Activity implements Conn.Listener {
             ic.setBackground(round(0xFF2C3540, 12));
             r.addView(ic, lp(px(44), px(44), 0));
             LinearLayout t = col(0, 0, 0, 0, px(2));
-            t.addView(tv(e.getValue(), 16, TEXT, true));
-            t.addView(tv("TV Lite 2 · " + e.getKey(), 13, MUTED, false));
+            t.addView(tv(f.optString("name"), 16, TEXT, true));
+            boolean known = false;
+            for (JSONObject o : tvs) known |= Conn.same(o, f);
+            t.addView(tv((known ? "Deja adăugat · " : "TV Lite 2 · ") + f.optString("host"), 13, MUTED, false));
             r.addView(t, lp(0, -2, 1));
-            r.setOnClickListener(v -> connectTo(e.getKey()));
+            r.setOnClickListener(v -> pick(f));
             foundList.addView(r);
         }
-        connectStatus.setText(tvs.size() == 1 ? "Mă conectez…" : "Alege televizorul.");
-        if (tvs.size() == 1) connectTo(tvs.keySet().iterator().next());
+        boolean auto = found.size() == 1 && tvs.isEmpty();
+        connectStatus.setText(auto ? "Mă conectez…" : "Alege televizorul.");
+        if (auto) pick(found.get(0));
     }
 
     // ================================================================== ecran: acasa
@@ -465,12 +638,9 @@ public class Main extends Activity implements Conn.Listener {
         pill.addView(statusDot, lp(px(8), px(8), 0));
         statusText = tv("conectat", 13, TEXT2, false);
         pill.addView(statusText);
-        pill.setOnClickListener(v -> { if (!authed) connectTo(prefs.getString("host", "")); else toast("Conectat la televizor. Ține apăsat ca să schimbi televizorul."); });
+        pill.setOnClickListener(v -> tvMenu());
         pill.setOnLongClickListener(v -> {
-            prefs.edit().remove("token").remove("host").apply();
-            if (conn != null) { conn.close(); conn = null; }
-            authed = false;
-            show(connectScreen); search();
+            forgetMenu();
             return true;
         });
         head.addView(pill);
@@ -516,7 +686,8 @@ public class Main extends Activity implements Conn.Listener {
         c.addView(apps);
 
         LinearLayout src = col(0, 0, 0, 0, px(10));
-        src.addView(section("Surse"));
+        srcTitle = section("Surse");
+        src.addView(srcTitle);
         srcBox = col(0, 0, 0, 0, px(8));
         src.addView(srcBox);
         c.addView(src);
@@ -554,14 +725,14 @@ public class Main extends Activity implements Conn.Listener {
     }
 
     private void setStatus(boolean ok, String s) {
-        statusText.setText(s);
+        statusText.setText(s + "  ▾");
         statusDot.setBackground(round(ok ? GREEN : 0xFFE8A33A, 4));
     }
 
     private void state(JSONObject m) {
         volState(m);
         JSONArray s = m.optJSONArray("sources");
-        if (s != null && s.length() > 0) sources = s;
+        if (s != null) sources = s;
         curSrc = m.optString("cur", "");
         lastCh = m.optString("iptv", "");
         buildSources();
@@ -655,9 +826,12 @@ public class Main extends Activity implements Conn.Listener {
 
     private void buildSources() {
         srcBox.removeAllViews();
+        final boolean src = has("src");
+        srcTitle.setText(src ? "Surse" : "TV și setări");
         java.util.List<String[]> items = new java.util.ArrayList<>(); // nume, subtitlu, id ("pkg:" pentru aplicatii)
         items.add(new String[]{"TV Online", lastCh.isEmpty() ? "canale internet" : lastCh, "iptv"});
-        if (sources.length() == 0) {
+        if (!src) { /* TV box: fara antena / HDMI */ }
+        else if (sources.length() == 0) {
             items.add(new String[]{"TV", "antenă", "0"}); items.add(new String[]{"AV", "", "1"});
             items.add(new String[]{"HDMI 1", "", "2"}); items.add(new String[]{"HDMI 2", "", "3"});
         } else for (int i = 0; i < sources.length(); i++) {
@@ -666,7 +840,7 @@ public class Main extends Activity implements Conn.Listener {
             items.add(new String[]{n, "TV".equalsIgnoreCase(n) ? "antenă" : "", String.valueOf(s.optInt("id"))});
         }
         items.add(new String[]{"Android", "ecran start", "pkg:home"});
-        items.add(new String[]{"Setări", "televizor", "pkg:settings"});
+        items.add(new String[]{"Setări", src ? "televizor" : "TV box", "pkg:settings"});
         LinearLayout r = null;
         for (int i = 0; i < items.size(); i++) {
             if (i % 3 == 0) { r = row(px(8)); srcBox.addView(r); }
@@ -766,7 +940,7 @@ public class Main extends Activity implements Conn.Listener {
         if (!brightTouch) { brightBar.setEnabled(b >= 0); if (b >= 0) brightBar.setProgress(b); brightLabel.setText(b >= 0 ? String.valueOf(b) : "–"); }
         backlightOn = m.optBoolean("bl", true);
         drawBl();
-        quickBox.setVisibility((m.optJSONArray("pic") != null && m.optJSONArray("pic").length() > 0) || b >= 0 ? View.VISIBLE : View.GONE);
+        quickBox.setVisibility(has("pic") && (m.optJSONArray("pic") != null && m.optJSONArray("pic").length() > 0 || b >= 0) ? View.VISIBLE : View.GONE);
     }
 
     private void chips(LinearLayout row, JSONArray opts, String cur, final String cmd) {
@@ -1178,7 +1352,9 @@ public class Main extends Activity implements Conn.Listener {
         int fingers;
         float dotX = -1, dotY = -1;
         final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), hint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        boolean queued;
         final Runnable flush = () -> {
+            queued = false;
             if (Math.abs(mx) >= 1 || Math.abs(my) >= 1) {
                 send("mv", "dx", Math.round(mx), "dy", Math.round(my));
                 mx -= Math.round(mx); my -= Math.round(my);
@@ -1222,7 +1398,8 @@ public class Main extends Activity implements Conn.Listener {
                         float speed = (float) Math.hypot(dx, dy) / dp;
                         float gain = 1.2f + Math.min(2.2f, speed / 6f);
                         mx += dx / dp * gain; my += dy / dp * gain;
-                        removeCallbacks(flush); postDelayed(flush, 16);
+                        // la cel mult 16 ms, fara amanare: pe ecrane de 120 Hz amanarea oprea sageata pana la ridicarea degetului
+                        if (!queued) { queued = true; postDelayed(flush, 16); }
                     }
                     dotX = x; dotY = y; invalidate();
                     break;
@@ -1232,7 +1409,7 @@ public class Main extends Activity implements Conn.Listener {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                         send("click");
                     }
-                    flush.run();
+                    removeCallbacks(flush); flush.run();
                     break;
             }
             return true;
